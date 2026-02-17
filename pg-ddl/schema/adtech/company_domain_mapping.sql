@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict eMu2gva4x2Ohnos0ZYV29GM7KleMpHMX8HaVJ1jywCUXRqNh5twgR8UgfvdI6HY
+\restrict 46mKhqmhnUys8q9NRXzwTqsTG0UzK0BuyRQ7Tm30tz30dXXM4zSjLcoKm26o8VW
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -63,5 +63,5 @@ ALTER TABLE ONLY adtech.company_domain_mapping
 -- PostgreSQL database dump complete
 --
 
-\unrestrict eMu2gva4x2Ohnos0ZYV29GM7KleMpHMX8HaVJ1jywCUXRqNh5twgR8UgfvdI6HY
+\unrestrict 46mKhqmhnUys8q9NRXzwTqsTG0UzK0BuyRQ7Tm30tz30dXXM4zSjLcoKm26o8VW
 

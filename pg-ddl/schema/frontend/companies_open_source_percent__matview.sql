@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict vTFrtQvxdLOmgfM4EUrTfUkD8XHbXjmRvattvC3KqEEWCDj8hqBAVF7C3yONzd8
+\restrict RlauLvDb30InSWbRxqbYcZjMJXoLTjVmoNxW4bbvbqyRlrZD7c1H1UGN9m1dThR
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -54,5 +54,5 @@ CREATE UNIQUE INDEX companies_open_source_percent_unique ON frontend.companies_o
 -- PostgreSQL database dump complete
 --
 
-\unrestrict vTFrtQvxdLOmgfM4EUrTfUkD8XHbXjmRvattvC3KqEEWCDj8hqBAVF7C3yONzd8
+\unrestrict RlauLvDb30InSWbRxqbYcZjMJXoLTjVmoNxW4bbvbqyRlrZD7c1H1UGN9m1dThR
 

@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict ZbcdXlmbpbXmzYrW9UTVZNJwsI7PVaqhcoUNhYXcTxEFZkt1zb1S7Zse8mLM71U
+\restrict chSYvFNcCru1bAcqWh470eToN81kboSyLQSh4BhB1YKCc4SHKhxqT0fzZFgrfJS
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -81,5 +81,5 @@ CREATE UNIQUE INDEX adstxt_entries_store_apps_unique_idx ON frontend.adstxt_entr
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ZbcdXlmbpbXmzYrW9UTVZNJwsI7PVaqhcoUNhYXcTxEFZkt1zb1S7Zse8mLM71U
+\unrestrict chSYvFNcCru1bAcqWh470eToN81kboSyLQSh4BhB1YKCc4SHKhxqT0fzZFgrfJS
 

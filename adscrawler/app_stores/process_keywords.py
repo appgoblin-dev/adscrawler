@@ -6,6 +6,7 @@ from collections import Counter
 
 import pandas as pd
 
+from adscrawler.config import get_logger
 from adscrawler.dbcon.connection import PostgresCon
 from adscrawler.dbcon.queries import (
     delete_and_insert,
@@ -14,8 +15,6 @@ from adscrawler.dbcon.queries import (
     query_keywords_base,
     upsert_df,
 )
-
-from adscrawler.config import get_logger
 
 logger = get_logger(__name__)
 
@@ -37,8 +36,14 @@ CUSTOM_STOPWORDS = {
     "we",
     "application",
     "one",
+    "ones",
+    "dont",
+    "us",
+    "takes",
+    "take",
     "them",
     "use",
+    "uses",
     "need",
     "get",
     "who",
@@ -73,23 +78,79 @@ def clean_text(text: str) -> str:
     return re.sub(r"[^a-zA-Z\s]", ". ", text.lower())
 
 
-def clean_df_text(df: pd.DataFrame, column: str) -> pd.DataFrame:
-    # Note these are same as clean_text function
-    df[column] = (
-        df[column]
-        .str.replace("\r", ". ")
-        .replace("\n", ". ")
-        .replace("\t", ". ")
-        .replace("\xa0", ". ")
-        .replace("•", ". ")
-        .replace("'", "")
-        .replace("’", "")
-        .replace("-", " ")
-        .replace(r"\bhttp\S*", "", regex=True)
-        .replace(r"\bwww\S*", "", regex=True)
-        .replace(r"[^a-zA-Z\s]", ". ", regex=True)
-        .str.lower()
+def clean_series_text(s: pd.Series) -> pd.Series:
+    import emoji
+
+    # 1. Replace emojis with periods
+    # emoji_regex = re.compile(
+    # "|".join(re.escape(e) for e in emoji.EMOJI_DATA.keys())
+    # )
+    # s = s.str.replace(emoji_regex, ". ", regex=True)
+    s = s.map(lambda x: emoji.replace_emoji(x, replace=". "))
+    logger.info("Replaced emojis with periods")
+
+    # 2. Convert all structural separators and whitespace-like noise to periods
+    # This handles \r, \n, \t, \xa0, and bullets in one pass
+    s = s.str.replace(r"[\r\n\t\xa0•]+", ". ", regex=True)
+
+    # 3. Handle Apostrophes and Hyphens specifically (don't turn them into periods)
+    s = s.str.replace(r"['’]", "", regex=True)
+    s = s.str.replace(r"-", " ", regex=True)
+
+    # 4. Remove URLs
+    s = s.str.replace(r"\b(?:http|www)\S*", "", regex=True, flags=re.IGNORECASE)
+
+    # 5. Replace everything else that isn't a letter or space with a period
+    # We remove \s from the exclusion so newlines/tabs are finally nuked if any remain
+    s = s.str.replace(r"[^a-zA-Z ]", ". ", regex=True)
+
+    # 6. Final Cleanup: lowercase and collapse multiple spaces/periods
+    # "Design. . . . Community" -> "design. community"
+    s = (
+        s.str.lower()
+        .str.replace(r"\s+", " ", regex=True)
+        .str.replace(r"\.+", ".", regex=True)
     )
+
+    return s
+
+
+def clean_df_text(df: pd.DataFrame, column: str, lang="en") -> pd.DataFrame:
+    import emoji
+
+    s = df[column].astype(str)
+
+    # 1. Replace emojis with periods
+    # emoji_regex = re.compile(
+    # "|".join(re.escape(e) for e in emoji.EMOJI_DATA.keys())
+    # )
+    # s = s.str.replace(emoji_regex, ". ", regex=True)
+    s = s.map(lambda x: emoji.replace_emoji(x, replace=". "))
+    logger.info("Replaced emojis with periods")
+
+    # 2. Convert all structural separators and whitespace-like noise to periods
+    # This handles \r, \n, \t, \xa0, and bullets in one pass
+    s = s.str.replace(r"[\r\n\t\xa0•]+", ". ", regex=True)
+
+    # 3. Handle Apostrophes and Hyphens specifically (don't turn them into periods)
+    s = s.str.replace(r"['’]", "", regex=True)
+    s = s.str.replace(r"-", " ", regex=True)
+
+    # 4. Remove URLs
+    s = s.str.replace(r"\b(?:http|www)\S*", "", regex=True, flags=re.IGNORECASE)
+
+    # 5. Replace everything else that isn't a letter or space with a period
+    # We remove \s from the exclusion so newlines/tabs are finally nuked if any remain
+    s = s.str.replace(r"[^a-zA-Z ]", ". ", regex=True)
+
+    # 6. Final Cleanup: lowercase and collapse multiple spaces/periods
+    # "Design. . . . Community" -> "design. community"
+    df[column] = (
+        s.str.lower()
+        .str.replace(r"\s+", " ", regex=True)
+        .str.replace(r"\.+", ".", regex=True)
+    )
+
     return df
 
 
@@ -170,12 +231,24 @@ def extract_keywords_nltk(text: str, top_n: int = 10) -> list[str]:
     return [word for word, freq in word_freq.most_common(top_n)]
 
 
+def get_stopwords() -> set[str]:
+    """Get the stopwords from NLTK and spaCy."""
+    import spacy
+    from nltk.corpus import stopwords
+
+    nlp = spacy.load("en_core_web_sm")
+    spacy_stopwords = nlp.Defaults.stop_words
+    mystopwords = (
+        set(stopwords.words("english")).union(CUSTOM_STOPWORDS).union(spacy_stopwords)
+    )
+    return list(mystopwords)
+
+
 def extract_keywords_rake(text: str, top_n: int = 10, max_tokens: int = 3) -> list[str]:
     """Extracts keywords using RAKE with token limit."""
-    from nltk.corpus import stopwords
     from rake_nltk import Rake
 
-    mystopwords = set(stopwords.words("english")).union(CUSTOM_STOPWORDS)
+    mystopwords = get_stopwords()
 
     r = Rake()
     r.extract_keywords_from_text(text)
@@ -197,9 +270,8 @@ def extract_unique_app_keywords_from_text(
     max_tokens: int = 1,
 ) -> list[str]:
     """Extracts keywords using spaCy, NLTK, and RAKE, then returns a unique set."""
-    from nltk.corpus import stopwords
 
-    mystopwords = set(stopwords.words("english")).union(CUSTOM_STOPWORDS)
+    mystopwords = get_stopwords()
 
     text = clean_text(text)
     words_spacy = extract_keywords_spacy(text, top_n, max_tokens)
@@ -229,27 +301,69 @@ def extract_unique_app_keywords_from_text(
     return combined_keywords
 
 
+def pos_filter_descriptions(texts: pd.Series, batch_size=1000) -> list[str]:
+    # Load light model; disable everything but the tagger (for POS) and lemmatizer
+    import spacy
+    import tqdm
+
+    nlp = spacy.load("en_core_web_sm", disable=["parser", "ner"])
+    processed_texts = []
+    # for doc in nlp.pipe(texts, batch_size=batch_size, n_process=4):
+    for doc in tqdm.tqdm(
+        nlp.pipe(texts, batch_size=batch_size, n_process=12), total=len(texts)
+    ):
+        # Keep only Nouns, Proper Nouns, and Adjectives
+        tokens = [
+            token.lemma_.lower()  # Use lemma to group 'games' and 'game'
+            for token in doc
+            if token.pos_ in {"NOUN", "PROPN", "ADJ"} and not token.is_stop
+        ]
+        processed_texts.append(" ".join(tokens))
+    return processed_texts
+
+
 def get_global_keywords(database_connection: PostgresCon) -> list[str]:
     """Get the global keywords from the database.
     NOTE: This takes about ~5-8GB of RAM for 50k keywords and 200k descriptions. For now run manually.
     """
-    from nltk.corpus import stopwords
 
-    mystopwords = set(stopwords.words("english")).union(CUSTOM_STOPWORDS)
+    from multiprocessing import Pool
+
+    from sklearn.feature_extraction.text import TfidfVectorizer  # noqa: PLC0415
+
+    mystopwords = get_stopwords()
+
     df = query_all_store_app_descriptions(
         language_slug="en", database_connection=database_connection
     )
 
-    df = clean_df_text(df, "description")
+    # df = pd.read_pickle("descriptions_df.pkl")
 
-    from sklearn.feature_extraction.text import TfidfVectorizer  # noqa: PLC0415
+    # Number of chunks
+    n_chunks = 8
+    chunk_size = len(df) // n_chunks + 1
+    chunks = [
+        df["description"].iloc[i * chunk_size : (i + 1) * chunk_size]
+        for i in range(n_chunks)
+    ]
+    with Pool(n_chunks) as pool:
+        cleaned_chunks = pool.map(clean_series_text, chunks)
+    # Combine back into one Series
+    df["description"] = pd.concat(cleaned_chunks).reset_index(drop=True)
+
+    # df.to_pickle("descriptions_df_cleaned.pkl")
+    # df = pd.read_pickle("descriptions_df_cleaned.pkl")
+
+    df["description"] = pos_filter_descriptions(df["description"])
+    # df.to_pickle("descriptions_df_cleaned_pos_filtered.pkl")
+    # df = pd.read_pickle("descriptions_df_cleaned_pos_filtered.pkl")
 
     vectorizer = TfidfVectorizer(
-        ngram_range=(1, 2),  # Include 1-grams, 2-grams
+        ngram_range=(1, 3),  # Include 1-grams, 2-grams, 3-grams
         stop_words=list(mystopwords),
-        max_df=0.75,  # Ignore terms in >75% of docs (too common)
-        min_df=300,  # Ignore terms in <x docs (too rare)
-        max_features=50000,
+        max_df=0.20,  # Ignore terms in at least % of docs (too common)
+        min_df=100,  # Ignore terms in <x docs (too rare)
+        max_features=20000,
     )
 
     # Main slow/memory-intensive step
@@ -260,7 +374,7 @@ def get_global_keywords(database_connection: PostgresCon) -> list[str]:
     keyword_scores = list(zip(feature_names, global_scores, strict=False))
     keyword_scores.sort(key=lambda x: x[1], reverse=True)
     global_keywords = [kw for kw, score in keyword_scores if kw not in mystopwords]
-    return global_keywords
+    return df, global_keywords
 
 
 def insert_global_keywords(database_connection: PostgresCon) -> None:
@@ -286,6 +400,10 @@ def insert_global_keywords(database_connection: PostgresCon) -> None:
     table_name = "keywords_base"
     insert_columns = ["keyword_id"]
     key_columns = ["keyword_id"]
+
+    keywords_df.head()
+
+    # Replace old base keywords
     keywords_df.to_sql(
         name=table_name,
         con=database_connection.engine,
@@ -311,7 +429,9 @@ def extract_app_keywords_from_descriptions(
     database_connection: PostgresCon, limit: int
 ) -> None:
     """Process keywords for app descriptions."""
+
     description_df = query_apps_to_process_keywords(database_connection, limit=limit)
+
     keywords_base = query_keywords_base(database_connection)
     keywords_base["keyword_text"] = (
         " " + keywords_base["keyword_text"].str.lower() + " "
@@ -323,7 +443,9 @@ def extract_app_keywords_from_descriptions(
         + description_df["description"]
         + " "
     ).str.lower()
-    description_df = clean_df_text(description_df, "description_text")
+    description_df["description_text"] = clean_series_text(
+        description_df["description_text"]
+    )
     all_keywords_dfs = []
     logger.info(f"Processing {len(description_df)} app descriptions")
     for _i, row in description_df.iterrows():
@@ -356,4 +478,16 @@ def extract_app_keywords_from_descriptions(
         insert_columns=insert_columns,
         delete_by_keys=["store_app"],
         delete_keys_have_duplicates=True,
+    )
+    table_name = "app_description_keywords_extracted"
+    apps_extracted_df = main_keywords_df[
+        ["store_app", "description_id", "extracted_at"]
+    ].drop_duplicates()
+    apps_extracted_df["extracted_at"] = apps_extracted_df["extracted_at"]
+    apps_extracted_df.to_sql(
+        name=table_name,
+        con=database_connection.engine,
+        if_exists="append",
+        index=False,
+        schema="logging",
     )

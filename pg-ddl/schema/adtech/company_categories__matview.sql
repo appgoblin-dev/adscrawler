@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict VznbPr77kK1ZXcUyEOfFvotAKrRdtQQwXN97esdw4rzToFT0wtfAcoFGsOxhi6i
+\restrict 9S3XVAmQQ1EPxk5ftfDi7mSfOnddfqocDFdaux3GN2P3yaFAOebUhu03RnP5bvs
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -42,5 +42,5 @@ ALTER MATERIALIZED VIEW adtech.company_categories OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict VznbPr77kK1ZXcUyEOfFvotAKrRdtQQwXN97esdw4rzToFT0wtfAcoFGsOxhi6i
+\unrestrict 9S3XVAmQQ1EPxk5ftfDi7mSfOnddfqocDFdaux3GN2P3yaFAOebUhu03RnP5bvs
 

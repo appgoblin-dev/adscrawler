@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict W3ZBBkZsIYC80fbuxDqkNUZSde9YoGFprPNiQ54I831I9v3ARXErGMYFOncwSJT
+\restrict LASz3sDy0wCNfO0ymxaE0OeYa7z5bxjuXDCsvTgvPhkVtFFBP2eAfM6pfjmEdNz
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -28,36 +28,22 @@ SET default_table_access_method = heap;
 --
 
 CREATE MATERIALIZED VIEW frontend.category_tag_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
-        ), distinct_apps_group AS (
-         SELECT sa.store,
-            csac.store_app,
-            csac.app_category,
-            tag.tag_source,
-            sa.installs,
-            sa.rating_count
-           FROM ((adtech.combined_store_apps_companies csac
-             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
+ WITH distinct_apps_group AS (
+         SELECT DISTINCT csac.store_app,
+            tag.tag_source
+           FROM (adtech.combined_store_apps_companies csac
              CROSS JOIN LATERAL ( VALUES ('sdk'::text,csac.sdk), ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
           WHERE (tag.present IS TRUE)
         )
- SELECT dag.store,
-    dag.app_category,
+ SELECT sa.store,
+    sa.category AS app_category,
     dag.tag_source,
     count(DISTINCT dag.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(dag.installs) AS installs_total,
-    sum(dag.rating_count) AS rating_count_total
+    sum(sa.installs_sum_4w_est) AS installs_d30,
+    sum(sa.installs_est) AS installs_total
    FROM (distinct_apps_group dag
-     LEFT JOIN d30_counts dc ON ((dag.store_app = dc.store_app)))
-  GROUP BY dag.store, dag.app_category, dag.tag_source
+     LEFT JOIN frontend.store_apps_overview sa ON ((dag.store_app = sa.id)))
+  GROUP BY sa.store, sa.category, dag.tag_source
   WITH NO DATA;
 
 
@@ -74,5 +60,5 @@ CREATE UNIQUE INDEX idx_category_tag_stats ON frontend.category_tag_stats USING 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict W3ZBBkZsIYC80fbuxDqkNUZSde9YoGFprPNiQ54I831I9v3ARXErGMYFOncwSJT
+\unrestrict LASz3sDy0wCNfO0ymxaE0OeYa7z5bxjuXDCsvTgvPhkVtFFBP2eAfM6pfjmEdNz
 

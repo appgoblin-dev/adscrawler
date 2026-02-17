@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict y4jeAoEcTb1EkSfj93x1SdYMtzLyeh0LZtGqXiIEfAi6iamlX2FLPgbuG3IRwBp
+\restrict IM5HO4aX6yUwJJcunxx3jPQI5JKCX0kL0e8TbJWnhf5UAwe61CR6VNiOqESrnkv
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -24,10 +24,10 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
--- Name: store_apps_z_scores; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
+-- Name: z_scores_top_apps; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
 --
 
-CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
+CREATE MATERIALIZED VIEW frontend.z_scores_top_apps AS
  WITH app_metrics AS (
          SELECT app_global_metrics_latest.store_app,
             app_global_metrics_latest.rating,
@@ -43,23 +43,22 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
             saz.ratings_avg_2w,
             saz.installs_z_score_2w,
             saz.ratings_z_score_2w,
-            saz.installs_sum_4w,
+            sa.installs_sum_4w_est AS installs_sum_4w,
             saz.ratings_sum_4w,
             saz.installs_avg_4w,
             saz.ratings_avg_4w,
             saz.installs_z_score_4w,
             saz.ratings_z_score_4w,
             sa.id,
-            sa.developer,
+            sa.developer_id,
+            sa.developer_name,
             sa.name,
             sa.store_id,
             sa.store,
-            sa.category,
-            am.installs,
+            sa.category AS app_category,
+            sa.installs_est AS installs,
             sa.free,
-            sa.price,
             sa.store_last_updated,
-            sa.content_rating,
             sa.ad_supported,
             sa.in_app_purchases,
             sa.created_at,
@@ -68,9 +67,7 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
             sa.release_date,
             am.rating_count,
             sa.icon_url_100,
-            cm.original_category,
-            cm.mapped_category,
-            row_number() OVER (PARTITION BY sa.store, cm.mapped_category,
+            row_number() OVER (PARTITION BY sa.store, sa.category,
                 CASE
                     WHEN (sa.store = 2) THEN 'rating'::text
                     ELSE 'installs'::text
@@ -80,15 +77,16 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
                     WHEN (sa.store = 1) THEN saz.installs_z_score_2w
                     ELSE NULL::numeric
                 END DESC NULLS LAST) AS rn
-           FROM (((public.store_app_z_scores saz
-             LEFT JOIN public.store_apps sa ON ((saz.store_app = sa.id)))
+           FROM ((public.store_app_z_scores saz
+             LEFT JOIN frontend.store_apps_overview sa ON ((saz.store_app = sa.id)))
              LEFT JOIN app_metrics am ON ((saz.store_app = am.store_app)))
-             LEFT JOIN public.category_mapping cm ON (((sa.category)::text = (cm.original_category)::text)))
+          WHERE (sa.store = ANY (ARRAY[1, 2]))
         )
  SELECT store,
     store_id,
     name AS app_name,
-    mapped_category AS app_category,
+    developer_name,
+    app_category,
     in_app_purchases,
     ad_supported,
     icon_url_100,
@@ -111,18 +109,18 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
   WITH NO DATA;
 
 
-ALTER MATERIALIZED VIEW frontend.store_apps_z_scores OWNER TO postgres;
+ALTER MATERIALIZED VIEW frontend.z_scores_top_apps OWNER TO postgres;
 
 --
--- Name: frontend_store_apps_z_scores_unique; Type: INDEX; Schema: frontend; Owner: postgres
+-- Name: frontend_z_scores_top_apps_unique; Type: INDEX; Schema: frontend; Owner: postgres
 --
 
-CREATE UNIQUE INDEX frontend_store_apps_z_scores_unique ON frontend.store_apps_z_scores USING btree (store, store_id);
+CREATE UNIQUE INDEX frontend_z_scores_top_apps_unique ON frontend.z_scores_top_apps USING btree (store, store_id);
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict y4jeAoEcTb1EkSfj93x1SdYMtzLyeh0LZtGqXiIEfAi6iamlX2FLPgbuG3IRwBp
+\unrestrict IM5HO4aX6yUwJJcunxx3jPQI5JKCX0kL0e8TbJWnhf5UAwe61CR6VNiOqESrnkv
 

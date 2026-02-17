@@ -16,22 +16,20 @@ def scrape_app_gp(store_id: str, country: str, language: str = "en") -> dict:
     yt_us = scrape_app_gp("com.google.android.youtube", "us", language="en")
     yt_de = scrape_app_gp("com.google.android.youtube", "mx", language="en")
 
-    # SAME FOR ALL COUNTRIES
+    ## SAME FOR ALL COUNTRIES
     yt_us["ratings"] == yt_de["ratings"]
     yt_us["realInstalls"] == yt_de["realInstalls"]
     yt_us["updated"] == yt_de["updated"]
 
-    # MOSTLY SAME FOR ALL COUNTRIES
-    # Almost always lower for smaller countries
-    # looks more like delays and incomplete (0s)
+    ## MOSTLY SAME FOR ALL COUNTRIES
+    ## Almost always lower for smaller countries
+    ## looks more like delays and incomplete (0s)
     yt_us["histogram"] == yt_de["histogram"]
 
 
     ## UNIQUE PER COUNTRY
     yt_us["reviews"] != yt_de["reviews"]
     yt_us["score"] != yt_de["score"]
-
-
 
     ## UNIQUE PER LANGUAGE
     yt_us["description"] == yt_de["description"]
@@ -43,7 +41,7 @@ def scrape_app_gp(store_id: str, country: str, language: str = "en") -> dict:
         country=country,
         timeout=10,
     )
-    logger.info(f"store=1 {country=} {language=} {store_id=} play store scraped")
+    logger.debug(f"store=1 {country=} {language=} {store_id=} play store scraped")
     return result_dict
 
 
@@ -161,14 +159,14 @@ def get_js_data(filepath: str, is_json: bool = True) -> list[dict] | list:
 
 
 def scrape_google_ranks(country: str) -> list[dict]:
-    logger.info("Scrape Google ranks start")
+    logger.info(f"Scrape Google ranks {country=} start")
     filepath = f"/tmp/googleplay_json_{country}.txt"
     try:
         call_js_to_update_file(filepath, country)
     except Exception as error:
-        logger.exception(f"JS pull failed with {error=}")
+        logger.exception(f"JS pull failed with {country=} {error=}")
     ranked_dicts = get_js_data(filepath)
-    logger.info(f"Scrape Google ranks finished: {len(ranked_dicts)}")
+    logger.info(f"Scrape Google ranks {country=} finished: {len(ranked_dicts)}")
     return ranked_dicts
 
 

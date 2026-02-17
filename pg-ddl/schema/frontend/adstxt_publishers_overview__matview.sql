@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict jkIjarrQh9petuCRFvLwmbgewRzgaH9yz7qH5pqNYBI9bRepkhQzD4Lfjg0HsFO
+\restrict BE6pIiWPPnjXcQwomytG5bBpoXz34NF6HSfNJZlSYK0MDXRO82bZtX19tlVymDc
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -74,5 +74,5 @@ CREATE UNIQUE INDEX adstxt_publishers_overview_ad_domain_unique_idx ON frontend.
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jkIjarrQh9petuCRFvLwmbgewRzgaH9yz7qH5pqNYBI9bRepkhQzD4Lfjg0HsFO
+\unrestrict BE6pIiWPPnjXcQwomytG5bBpoXz34NF6HSfNJZlSYK0MDXRO82bZtX19tlVymDc
 

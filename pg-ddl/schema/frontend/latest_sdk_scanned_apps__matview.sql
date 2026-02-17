@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict hk8MwGFkw2lYCHmDj9DkZI7XpvxjZqLBw0fjoBeX44xqTSEr5I3yCMFxZnUMQWi
+\restrict oYNu5XFcbte5BrBHJY164jLfbrAbcb0VKVsux85IfQMxzitTlxFQsomFxf6kuVw
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -77,5 +77,5 @@ CREATE UNIQUE INDEX latest_sdk_scanned_apps_unique_index ON frontend.latest_sdk_
 -- PostgreSQL database dump complete
 --
 
-\unrestrict hk8MwGFkw2lYCHmDj9DkZI7XpvxjZqLBw0fjoBeX44xqTSEr5I3yCMFxZnUMQWi
+\unrestrict oYNu5XFcbte5BrBHJY164jLfbrAbcb0VKVsux85IfQMxzitTlxFQsomFxf6kuVw
 

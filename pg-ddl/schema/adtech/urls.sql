@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict Y2z0az3xp4sPDBTaNmZbrPFkAP2y89c3oIsiUw7IcRSglYzWIGI7gAenSayy1aS
+\restrict C18RinZKBEhKVEN9aJp3qxqo2zZoq73ruP940SH047N0ko3qgwzi38b191zq8JL
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -30,12 +30,12 @@ SET default_table_access_method = heap;
 CREATE TABLE adtech.urls (
     id integer NOT NULL,
     url text NOT NULL,
-    url_hash character(32) GENERATED ALWAYS AS (md5(url)) STORED,
     domain_id integer,
     scheme text NOT NULL,
     is_deep_link boolean GENERATED ALWAYS AS ((scheme <> ALL (ARRAY['http'::text, 'https'::text, 'ftp'::text]))) STORED,
     created_at timestamp with time zone DEFAULT now(),
-    hostname text
+    hostname text,
+    url_hash character(32)
 );
 
 
@@ -93,10 +93,10 @@ CREATE INDEX idx_urls_scheme ON adtech.urls USING btree (scheme);
 
 
 --
--- Name: urls_idx; Type: INDEX; Schema: adtech; Owner: postgres
+-- Name: urls_url_hash_idx; Type: INDEX; Schema: adtech; Owner: postgres
 --
 
-CREATE UNIQUE INDEX urls_idx ON adtech.urls USING btree (md5(url));
+CREATE UNIQUE INDEX urls_url_hash_idx ON adtech.urls USING btree (url_hash);
 
 
 --
@@ -111,5 +111,5 @@ ALTER TABLE ONLY adtech.urls
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Y2z0az3xp4sPDBTaNmZbrPFkAP2y89c3oIsiUw7IcRSglYzWIGI7gAenSayy1aS
+\unrestrict C18RinZKBEhKVEN9aJp3qxqo2zZoq73ruP940SH047N0ko3qgwzi38b191zq8JL
 

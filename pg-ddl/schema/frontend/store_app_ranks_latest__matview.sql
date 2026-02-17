@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict QGNvzDgl5pzqMoectg8ijXLNs1beGeYGrjuslkLq9mqgHkhFtjgcbouZHILVdmh
+\restrict 61L69Gi90FrgcfbVERiZF9GRRShqFKQRqJpAgNhgcu055vWAR1e2TATO299Ouy9
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -39,6 +39,7 @@ CREATE MATERIALIZED VIEW frontend.store_app_ranks_latest AS
     sa.name,
     sa.store_id,
     sa.store,
+    sa.developer_name,
     sa.installs,
     sa.rating_count,
     sa.rating,
@@ -72,5 +73,5 @@ CREATE UNIQUE INDEX idx_store_app_ranks_latest_filter_sort ON frontend.store_app
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QGNvzDgl5pzqMoectg8ijXLNs1beGeYGrjuslkLq9mqgHkhFtjgcbouZHILVdmh
+\unrestrict 61L69Gi90FrgcfbVERiZF9GRRShqFKQRqJpAgNhgcu055vWAR1e2TATO299Ouy9
 

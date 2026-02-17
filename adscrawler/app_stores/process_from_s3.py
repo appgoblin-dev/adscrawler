@@ -15,7 +15,11 @@ from adscrawler.dbcon.connection import (
     get_db_connection,
 )
 from adscrawler.dbcon.queries import (
+    clean_app_ranks_weekly_table,
     delete_and_insert,
+    get_latest_app_country_history,
+    get_retention_benchmarks,
+    query_apps_to_process_global_metrics,
     query_categories,
     query_collections,
     query_countries,
@@ -56,9 +60,17 @@ COUNTRY_HISTORY_KEYS = [
     "store_app",
 ]
 
-COUNTRY_HISTORY_COLS = COUNTRY_HISTORY_KEYS + METRIC_COLS
+COUNTRY_HISTORY_COLS = (
+    COUNTRY_HISTORY_KEYS
+    + [x for x in METRIC_COLS if x != "installs"]
+    + ["installs_est"]
+)
 
-GLOBAL_HISTORY_COLS = GLOBAL_HISTORY_KEYS + METRIC_COLS + ["store_last_updated"]
+GLOBAL_HISTORY_COLS = (
+    GLOBAL_HISTORY_KEYS
+    + METRIC_COLS
+    + ["store_last_updated", "tier1_pct", "tier2_pct", "tier3_pct"]
+)
 
 
 def raw_keywords_to_s3(
@@ -157,18 +169,6 @@ def get_s3_rank_parquet_paths(
     return all_parquet_paths
 
 
-def get_s3_app_details_parquet_paths(
-    snapshot_date: pd.DatetimeIndex,
-    store: int,
-) -> list[str]:
-    bucket = CONFIG["s3"]["bucket"]
-    all_parquet_paths = []
-    ddt_str = snapshot_date.strftime("%Y-%m-%d")
-    prefix = f"raw-data/app_details/store={store}/crawled_date={ddt_str}/country="
-    all_parquet_paths += get_parquet_paths_by_prefix(bucket, prefix)
-    return all_parquet_paths
-
-
 def get_s3_agg_app_snapshots_parquet_paths(
     bucket: str,
     start_date: pd.DatetimeIndex,
@@ -229,17 +229,18 @@ def check_for_duplicates(df: pd.DataFrame, key_columns: list[str]) -> None:
 def make_s3_app_country_metrics_history(
     store: int, snapshot_date: pd.DatetimeIndex
 ) -> None:
-    app_detail_parquets = get_s3_app_details_parquet_paths(
-        snapshot_date=snapshot_date,
-        store=store,
-    )
+    s3_config_key = "s3"
+    bucket = CONFIG[s3_config_key]["bucket"]
     snapshot_date_str = snapshot_date.strftime("%Y-%m-%d")
+    prefix = (
+        f"raw-data/app_details/store={store}/crawled_date={snapshot_date_str}/country="
+    )
+    app_detail_parquets = get_parquet_paths_by_prefix(bucket, prefix)
     if len(app_detail_parquets) == 0:
         logger.error(
             f"No app detail parquet files found for store={store} snapshot_date={snapshot_date_str}"
         )
         return
-    s3_config_key = "s3"
     query = app_details_country_history_query(
         store=store,
         app_detail_parquets=app_detail_parquets,
@@ -250,12 +251,46 @@ def make_s3_app_country_metrics_history(
     duckdb_con.close()
 
 
+def estimate_ios_installs(df):
+    # For iOS we don't have installs, but we can estimate them using the review count and a conversion rate
+    # This is a very rough estimate and should be replaced with actual install data if possible
+    conversion_rate = 0.02
+    df["installs_est"] = (df["rating_count"] / conversion_rate).fillna(0).astype(int)
+    return df
+
+
 def prep_app_metrics_history(
-    df: pd.DataFrame, store: int, database_connection: PostgresCon
+    df: pd.DataFrame,
+    store: int,
+    database_connection: PostgresCon,
+    snapshot_date: datetime.date,
 ) -> pd.DataFrame:
+    store_id_map = query_store_id_map_cached(
+        store=store, database_connection=database_connection
+    )
+    df = pd.merge(
+        df,
+        store_id_map[["store_id", "id"]].rename(columns={"id": "store_app"}),
+        on="store_id",
+        how="left",
+        validate="m:1",
+    )
+    if df["store_app"].isna().any():
+        logger.warning(f"Found new store ids: {len(df[df['store_app'].isna()])}")
+        raise ValueError("New store ids found in S3 app history data")
+    country_map = query_countries(database_connection)
+    df = pd.merge(
+        df,
+        country_map[["id", "alpha2", "tier"]].rename(
+            columns={"id": "country_id", "alpha2": "country"}
+        ),
+        on="country",
+        how="left",
+        validate="m:1",
+    )
     if store == 1:
         df["store_last_updated"] = np.where(
-            (df["store_last_updated"] < 0) | (df["store_last_updated"].isna()),
+            (df["store_last_updated"].isna() | df["store_last_updated"] < 0),
             None,
             df["store_last_updated"],
         )
@@ -263,27 +298,72 @@ def prep_app_metrics_history(
             df.loc[df["store_last_updated"].notna(), "store_last_updated"],
             unit="s",
         )
+        google_app_country_history = get_latest_app_country_history(
+            database_connection,
+            snapshot_date=snapshot_date,
+            days_back=180,
+            chunk_size=5000,
+            store_app_ids=df["store_app"].unique(),
+        )
+        # If data is being rerun, prefer 'newer' data from S3
+        df["crawled_date"] = df["crawled_date"] + pd.Timedelta(seconds=1)
+        cdf = pd.concat([df, google_app_country_history], axis=0)
+        cdf = cdf.sort_values(by=["crawled_date"], ascending=True).drop_duplicates(
+            subset=["store_app", "country_id"], keep="last"
+        )
+        cdf["review_count"] = pd.to_numeric(
+            cdf["review_count"], errors="coerce"
+        ).fillna(0)
+        cdf["installs"] = pd.to_numeric(cdf["installs"], errors="coerce").fillna(0)
+        # 1. Find the maximum review_count for each app
+        cdf["max_reviews"] = cdf.groupby("store_app")["review_count"].transform("max")
+        cdf["max_installs"] = cdf.groupby("store_app")["installs"].transform("max")
+        # 2. Flag as global if it's within a 1% threshold of the max
+        cdf["is_global_fallback"] = (
+            cdf["review_count"] >= cdf["max_reviews"] * 0.99
+        ) & (cdf["max_reviews"] > 200)
+        cdf["true_global_count"] = np.where(
+            cdf["is_global_fallback"], cdf["max_reviews"], None
+        )
+        cdf["true_global_count"] = cdf.groupby("store_app")[
+            "true_global_count"
+        ].transform("max")
+        # Remove review_count where it's just the global_fallback
+        cdf["review_count"] = np.where(
+            cdf["is_global_fallback"], 0, cdf["review_count"]
+        )
+        # Calculate local share only for unique, non-fallback rows
+        # Use .replace(0, np.nan) to handle divide-by-zero safely
+        cdf["pct_of_global"] = (
+            cdf["review_count"] / cdf["true_global_count"].replace(0, np.nan)
+        ).fillna(0)
+        cdf["installs_est"] = (
+            (cdf["installs"] * cdf["pct_of_global"]).round().astype(int)
+        )
+        df = pd.merge(
+            df,
+            cdf[["store_app", "country_id", "review_count", "installs_est"]],
+            on=["store_app", "country_id"],
+            how="left",
+            suffixes=("", "_y"),
+            validate="1:1",
+        )
+        df = df.drop(columns=["review_count"]).rename(
+            columns={"review_count_y": "review_count"}
+        )
     if store == 2:
-        ratings_str = df["user_ratings"].str.extractall(r"(\d+)").unstack()
-        ratings_str = ratings_str.reindex(df.index, fill_value=0)
+        ratings_str = (
+            df["user_ratings"]
+            .str.extractall(r"(\d+)")
+            .unstack()
+            .astype("Int64")
+            .reindex(df.index, fill_value=0)
+        )
         df[STAR_COLS] = ratings_str.iloc[:, 1::2].astype(int).to_numpy()
         df["store_last_updated"] = pd.to_datetime(
             df["store_last_updated"], format="ISO8601", utc=True
         )
-    store_id_map = query_store_id_map_cached(
-        store=store, database_connection=database_connection
-    )
-    country_map = query_countries(database_connection)
-    df["country_id"] = df["country"].map(
-        country_map.set_index("alpha2")["id"].to_dict()
-    )
-    new_ids = df[~df["store_id"].isin(store_id_map["store_id"])]["store_id"].unique()
-    if len(new_ids) > 0:
-        logger.warning(f"Found new store ids: {len(new_ids)}")
-        raise ValueError("New store ids found in S3 app history data")
-    df["store_app"] = df["store_id"].map(
-        store_id_map.set_index("store_id")["id"].to_dict()
-    )
+        df = estimate_ios_installs(df)
     df = df.convert_dtypes(dtype_backend="pyarrow")
     df = df.replace({pd.NA: None})
     return df
@@ -297,10 +377,12 @@ def manual_import_app_metrics_from_s3(
         use_ssh_tunnel=use_tunnel, config_key="madrone"
     )
 
-    start_date = datetime.datetime.fromisoformat("2025-10-01").date()
+    start_date = datetime.datetime.fromisoformat("2026-01-21").date()
+    end_date = datetime.datetime.today().date()
     for snapshot_date in pd.date_range(start_date, end_date, freq="D"):
         snapshot_date = snapshot_date.date()
-        for store in [1, 2]:
+        # for store in [1, 2]:
+        for store in [2]:
             try:
                 process_app_metrics_to_db(database_connection, store, snapshot_date)
             except:
@@ -319,6 +401,7 @@ def import_app_metrics_from_s3(
                 logger.error(
                     f"Error processing S3 app metrics for {snapshot_date} {store}: {e}"
                 )
+    import_all_app_global_metrics_weekly(database_connection)
 
 
 def process_app_metrics_to_db(
@@ -338,7 +421,7 @@ def process_app_metrics_to_db(
         problem_rows = df["store_id"].str.contains(".0")
         if problem_rows.any():
             logger.warning(
-                f'Apple App IDs: Found {problem_rows.sum()} store_id with ".0" suffix, fixing'
+                f'Apple App IDs: Found {problem_rows.sum()}/{df.shape[0]} store_id with ".0" suffix, fixing'
             )
             df.loc[problem_rows, "store_id"] = (
                 df.loc[problem_rows, "store_id"].str.split(".").str[0]
@@ -349,24 +432,20 @@ def process_app_metrics_to_db(
             )
     logger.info(f"date={snapshot_date}, store={store} agg df prep")
     df = prep_app_metrics_history(
-        df=df, store=store, database_connection=database_connection
+        df=df,
+        store=store,
+        database_connection=database_connection,
+        snapshot_date=snapshot_date,
     )
     if not df[df["store_id"].isna()].empty:
-        # Why are there many records with missing store_id?
+        # Why are there any records with missing store_id?
         logger.warning("Found records with missing store_id")
         raise ValueError("Records with missing store_id found in S3 app history data")
     check_for_duplicates(
         df=df,
         key_columns=COUNTRY_HISTORY_KEYS,
     )
-    # TESTING ONLY, ignore new apps since devdb is not updated
-    df = df[df["store_app"].notna()]
     insert_columns = [x for x in COUNTRY_HISTORY_COLS if x in df.columns]
-    if store == 1:
-        # TODO: Can get installs per Country by getting review_count sum for all countries
-        # Cannot do with this data set since it is snapshot_date only
-        # and not every app for every country crawled on this date
-        insert_columns = [x for x in insert_columns if x != "installs"]
     logger.info(f"date={snapshot_date}, store={store} agg df country upsert")
     upsert_df(
         df=df,
@@ -375,26 +454,73 @@ def process_app_metrics_to_db(
         key_columns=COUNTRY_HISTORY_KEYS,
         insert_columns=insert_columns,
     )
+    tier_installs = df.pivot_table(
+        index=GLOBAL_HISTORY_KEYS,
+        columns="tier",
+        values="installs_est",
+        aggfunc="sum",
+        fill_value=0,
+    )
+    tier_pct = tier_installs.div(tier_installs.sum(axis=1), axis=0)
+    tier_pct = tier_pct.add_suffix("_pct")
+    tier_pct = tier_pct.fillna(0)
     if store == 1:
-        df = df[df["country"] == "US"]
-        df[STAR_COLS] = df["histogram"].apply(pd.Series)
+        global_reviews = df.groupby(GLOBAL_HISTORY_KEYS)["review_count"].sum()
+        df = df[df["country"] == "US"].copy()
+        df = df.set_index(GLOBAL_HISTORY_KEYS)
+        df["us_review_count"] = df["review_count"]
+        df["review_count"] = global_reviews
+        hist_df = pd.DataFrame(df["histogram"].tolist(), index=df.index)
+        hist_df.columns = STAR_COLS
+        df = pd.concat([df, hist_df], axis=1)
     if store == 2:
-        weighted_sum = (
-            (df["rating"] * df["rating_count"])
-            .groupby([df[k] for k in GLOBAL_HISTORY_KEYS])
-            .sum()
+        ios_app_country_history = get_latest_app_country_history(
+            database_connection,
+            snapshot_date=snapshot_date,
+            days_back=180,
+            chunk_size=5000,
+            store_app_ids=df["store_app"].unique(),
         )
-        weight_total = (
-            df["rating_count"].groupby([df[k] for k in GLOBAL_HISTORY_KEYS]).sum()
+        # Should overwrite existing values if there, but could be removed when all rerun
+        ios_app_country_history = estimate_ios_installs(ios_app_country_history)
+        # For the group by this will need to be the snapshot_date being calculated for
+        ios_app_country_history["snapshot_date"] = pd.to_datetime(snapshot_date)
+        df = pd.concat([ios_app_country_history, df], axis=0)
+        df = df.sort_values(by=["crawled_date"], ascending=True).drop_duplicates(
+            subset=["store_app", "country_id"], keep="last"
         )
+        countries_map = query_countries(database_connection)
+        df = df.merge(
+            countries_map[["id", "tier"]],
+            left_on="country_id",
+            right_on="id",
+            how="left",
+            validate="m:1",
+        )
+        # weighted_sum = (
+        #     (df["rating"] * df["rating_count"])
+        #     .groupby([df[k] for k in GLOBAL_HISTORY_KEYS])
+        #     .sum()
+        # )
+        # weight_total = (
+        #     df["rating_count"].groupby([df[k] for k in GLOBAL_HISTORY_KEYS]).sum()
+        # )
+        df["rating_prod"] = df["rating"] * df["rating_count"]
         df = df.groupby(GLOBAL_HISTORY_KEYS).agg(
             rating_count=("rating_count", "sum"),
+            rating_prod=("rating_prod", "sum"),
             store_last_updated=("store_last_updated", "max"),
             **{col: (col, "sum") for col in STAR_COLS},
         )
-        df["rating"] = weighted_sum / weight_total
-        df["rating"] = df["rating"].astype("float64")
-        df = df.reset_index()
+        # df["rating"] = weighted_sum / weight_total
+        df["rating"] = (
+            df["rating_prod"] / df["rating_count"].replace(0, np.nan)
+        ).astype("float64")
+        # df["rating"] = df["rating"].astype("float64")
+    df = df.join(tier_pct)
+    df = df.reset_index()
+    for col in ["tier1_pct", "tier2_pct", "tier3_pct"]:
+        df[col] = (df[col] * 10000).round().astype("int16")
     check_for_duplicates(
         df=df,
         key_columns=GLOBAL_HISTORY_KEYS,
@@ -542,6 +668,7 @@ def import_ranks_from_s3(
                 period=period,
                 s3_config_key=s3_config_key,
             )
+    clean_app_ranks_weekly_table(database_connection)
 
 
 def process_ranks_from_s3(
@@ -615,9 +742,10 @@ def process_ranks_from_s3(
             store_id_map.set_index("store_id")["id"].to_dict()
         )
         wdf = wdf.drop(columns=["store_id", "collection", "category"])
+        table_name = f"store_app_ranks_{table_suffix}"
         upsert_df(
             df=wdf,
-            table_name=f"store_app_ranks_{table_suffix}",
+            table_name=table_name,
             schema="frontend",
             database_connection=database_connection,
             key_columns=[
@@ -730,19 +858,24 @@ def import_keywords_from_s3(
                     crawl_source="keywords",
                     store=store,
                 )
-                store_id_map = query_store_id_map_cached(database_connection, store)
+                store_id_map = query_store_id_map(database_connection, store)
                 df["store_app"] = df["store_id"].map(
                     store_id_map.set_index("store_id")["id"].to_dict()
                 )
+            df["store"] = store
+            logger.info(
+                f"Keywords from S3 insert {snapshot_date} {store=} {df.shape[0]} rows"
+            )
             delete_and_insert(
                 df=df,
                 table_name="app_keyword_ranks_daily",
                 schema="frontend",
                 database_connection=database_connection,
-                delete_by_keys=["crawled_date"],
+                delete_by_keys=["crawled_date", "store"],
                 insert_columns=[
                     "country",
                     "keyword_id",
+                    "store",
                     "crawled_date",
                     "store_app",
                     "app_rank",
@@ -786,3 +919,145 @@ def query_keywords_from_s3(
             """
     duckdb_con = get_duckdb_connection(s3_config_key)
     return duckdb_con.execute(period_query).df()
+
+
+def get_next_app_global_metrics_weekly(
+    database_connection: PostgresCon, df: pd.DataFrame
+) -> pd.DataFrame:
+    """Process app global metrics weekly."""
+    star_cols = ["one_star", "two_star", "three_star", "four_star", "five_star"]
+    metrics = ["installs", "rating", "review_count", "rating_count", *star_cols]
+    xaxis_col = "snapshot_date"
+    # Convert to date to datetime and sort by country and date, required
+    df[xaxis_col] = pd.to_datetime(df[xaxis_col])
+    df = df.sort_values(["store_app", xaxis_col])
+    df = (
+        df.set_index(xaxis_col)
+        .groupby(["store_app", "store", "app_category"])[metrics]
+        .resample("W-MON")
+        .last()
+        .apply(pd.to_numeric, errors="coerce")
+        .interpolate(method="linear", limit_direction="forward")
+        .fillna(0)
+        .reset_index()
+    )
+    df["installs_diff"] = df.groupby("store_app")["installs"].diff().fillna(0)
+    df["installs_diff"] = (
+        df.groupby("store_app")["installs"].diff().fillna(df["installs"]).fillna(0)
+    )
+    retention_benchmarks = get_retention_benchmarks(database_connection)
+    merged_df = df.merge(retention_benchmarks, on=["app_category", "store"], how="left")
+    merged_df["k"] = np.log(
+        merged_df["d30"].replace(0, np.nan) / merged_df["d7"].replace(0, np.nan)
+    ) / np.log(30.0 / 7.0)
+    cohorts = merged_df[
+        ["store_app", "snapshot_date", "installs_diff", "d1", "d7", "k"]
+    ].copy()
+    logger.info("Historical merge, memory intensive step")
+    ddf = cohorts.merge(
+        cohorts[["store_app", "snapshot_date", "installs_diff"]],
+        on="store_app",
+        suffixes=("", "_historical"),
+    )
+    ddf = ddf[ddf["snapshot_date"] >= ddf["snapshot_date_historical"]]
+    ddf["weeks_passed"] = (
+        (ddf["snapshot_date"] - ddf["snapshot_date_historical"]).dt.days / 7
+    ).astype(int)
+    wau_mult = 2.0
+    ddf["retention_rate"] = np.where(
+        ddf["weeks_passed"] == 0,
+        1.0,
+        (ddf["d7"] * wau_mult * (ddf["weeks_passed"].replace(0, 1) ** ddf["k"])).clip(
+            upper=1.0
+        ),
+    )
+    ddf["surviving_users"] = ddf["installs_diff_historical"] * ddf["retention_rate"]
+    mau_mult = 3.5  # Standard estimate for Monthly Reach
+    # Calculate MAU Retention Rate
+    ddf["retention_rate_mau"] = np.where(
+        ddf["weeks_passed"] == 0,
+        1.0,
+        (ddf["d7"] * mau_mult * (ddf["weeks_passed"].replace(0, 1) ** ddf["k"])).clip(
+            upper=1.0
+        ),
+    )
+    ddf["surviving_mau"] = ddf["installs_diff_historical"] * ddf["retention_rate_mau"]
+    ddf = (
+        ddf.groupby(["store_app", "snapshot_date"])[
+            ["surviving_users", "surviving_mau"]
+        ]
+        .sum()
+        .reset_index()
+    )
+    ddf.rename(columns={"surviving_users": "wau", "surviving_mau": "mau"}, inplace=True)
+    cols = ["store_app", "snapshot_date", "installs_diff"] + metrics
+    df = pd.merge(
+        df[cols], ddf, on=["store_app", "snapshot_date"], how="left", validate="1:1"
+    )
+    logger.info("Finished calculating WAU")
+    df["weekly_ratings"] = (
+        df.groupby("store_app")["rating_count"].diff().fillna(df["rating_count"])
+    )
+    df["weekly_reviews"] = (
+        df.groupby("store_app")["review_count"].diff().fillna(df["review_count"])
+    )
+    rename_map = {
+        "snapshot_date": "week_start",
+        "installs_diff": "weekly_installs",
+        "wau": "weekly_active_users",
+        "mau": "monthly_active_users",
+        "installs": "total_installs",
+        "rating_count": "total_ratings_count",
+    }
+    df = df.rename(columns=rename_map)
+    df["weekly_iap_revenue"] = 0.0
+    df["weekly_ad_revenue"] = 0.0
+    final_cols = [
+        "store_app",
+        "week_start",
+        "weekly_installs",
+        "weekly_ratings",
+        "weekly_reviews",
+        "weekly_active_users",
+        "monthly_active_users",
+        "weekly_iap_revenue",
+        "weekly_ad_revenue",
+        "total_installs",
+        "total_ratings_count",
+        "rating",
+        "one_star",
+        "two_star",
+        "three_star",
+        "four_star",
+        "five_star",
+    ]
+    df = df[final_cols]
+    return df
+
+
+def import_all_app_global_metrics_weekly(database_connection: PostgresCon) -> None:
+    i = 0
+    while True:
+        logger.info(f"batch {i} of app global metrics weekly start")
+        df = query_apps_to_process_global_metrics(database_connection, batch_size=5000)
+        apps = df["store_app"].tolist()
+        df = get_next_app_global_metrics_weekly(database_connection, df)
+        if df.empty:
+            break
+        upsert_df(
+            df=df,
+            table_name="app_global_metrics_weekly",
+            database_connection=database_connection,
+            key_columns=["store_app", "week_start"],
+            insert_columns=df.columns.tolist(),
+        )
+        log_df = pd.DataFrame({"store_app": apps})
+        log_df["updated_at"] = datetime.datetime.now()
+        log_df.to_sql(
+            name="app_global_metrics_weekly",
+            con=database_connection.engine,
+            schema="logging",
+            if_exists="append",
+            index=False,
+        )
+        i += 1

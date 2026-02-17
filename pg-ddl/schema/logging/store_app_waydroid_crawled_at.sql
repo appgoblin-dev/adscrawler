@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict yIYIk6xIxuSTfRTucujR1iv9qX22VMlOJurslawFnYPSRWL8UEYtrly1Jaxh0vc
+\restrict GIsi4qmZys2qEEf0fHrlkQx7vPbnVDaygPdpyM0v4BrkxJBdtO7zVc8nqbaZ3Jt
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -63,5 +63,5 @@ ALTER TABLE ONLY logging.store_app_waydroid_crawled_at
 -- PostgreSQL database dump complete
 --
 
-\unrestrict yIYIk6xIxuSTfRTucujR1iv9qX22VMlOJurslawFnYPSRWL8UEYtrly1Jaxh0vc
+\unrestrict GIsi4qmZys2qEEf0fHrlkQx7vPbnVDaygPdpyM0v4BrkxJBdtO7zVc8nqbaZ3Jt
 

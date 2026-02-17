@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict rsOBxkCgHnywyg1lAI7lhgdNB7bHBbyz2sdNgDeURVBAxf4cbzI9Mo90EzChtFH
+\restrict khzeSQsnAWTuu1GA96D9a4acx9uL3yu8bnL8oNFJKMaLXXM0GpdDqJmh8wes9uk
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -42,5 +42,5 @@ ALTER TABLE logging.version_code_api_scan_results OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict rsOBxkCgHnywyg1lAI7lhgdNB7bHBbyz2sdNgDeURVBAxf4cbzI9Mo90EzChtFH
+\unrestrict khzeSQsnAWTuu1GA96D9a4acx9uL3yu8bnL8oNFJKMaLXXM0GpdDqJmh8wes9uk
 

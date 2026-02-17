@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict vYe6z6bKpKdnNtZ6GXBJHvdhjuVYdAYwdbpsJfGPACUaXkI2Lmc94ZXYOPiUHhG
+\restrict aqSyUPuJghUSivRpPmJ0wjpiuNqZ0Xb7iDHpQcCoga4fxvxnfEJs5GfAimQHJSS
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -463,6 +463,18 @@ CREATE TABLE adtech.company_domain_mapping (
 ALTER TABLE adtech.company_domain_mapping OWNER TO postgres;
 
 --
+-- Name: sdk_mediation_patterns; Type: TABLE; Schema: adtech; Owner: postgres
+--
+
+CREATE TABLE adtech.sdk_mediation_patterns (
+    sdk_id integer NOT NULL,
+    mediation_pattern character varying(255) NOT NULL
+);
+
+
+ALTER TABLE adtech.sdk_mediation_patterns OWNER TO postgres;
+
+--
 -- Name: sdk_packages; Type: TABLE; Schema: adtech; Owner: postgres
 --
 
@@ -489,6 +501,61 @@ CREATE TABLE adtech.sdk_paths (
 ALTER TABLE adtech.sdk_paths OWNER TO postgres;
 
 --
+-- Name: version_strings; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.version_strings (
+    id integer NOT NULL,
+    xml_path text NOT NULL,
+    tag text,
+    value_name text NOT NULL
+);
+
+
+ALTER TABLE public.version_strings OWNER TO postgres;
+
+--
+-- Name: sdk_strings; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.sdk_strings AS
+ WITH matched_value_patterns AS (
+         SELECT DISTINCT lower(vd.value_name) AS value_name_lower,
+            sp.sdk_id
+           FROM (public.version_strings vd
+             JOIN adtech.sdk_packages sp ON ((lower(vd.value_name) ~~ (lower((sp.package_pattern)::text) || '%'::text))))
+        ), matched_path_patterns AS (
+         SELECT DISTINCT lower(vd.xml_path) AS xml_path_lower,
+            ptm.sdk_id
+           FROM (public.version_strings vd
+             JOIN adtech.sdk_paths ptm ON ((lower(vd.xml_path) = lower((ptm.path_pattern)::text))))
+        ), mediation_strings AS (
+         SELECT vs.id AS version_string_id,
+            cmp.sdk_id,
+            lower(vs.value_name) AS value_name_lower
+           FROM (public.version_strings vs
+             JOIN adtech.sdk_mediation_patterns cmp ON ((lower(vs.value_name) ~~ (lower(concat((cmp.mediation_pattern)::text, '.')) || '%'::text))))
+        )
+ SELECT vs.id AS version_string_id,
+    mp.sdk_id
+   FROM (matched_value_patterns mp
+     JOIN public.version_strings vs ON ((lower(vs.value_name) = mp.value_name_lower)))
+UNION
+ SELECT vs.id AS version_string_id,
+    mp.sdk_id
+   FROM (matched_path_patterns mp
+     JOIN public.version_strings vs ON ((lower(vs.xml_path) = mp.xml_path_lower)))
+UNION
+ SELECT vs.id AS version_string_id,
+    ms.sdk_id
+   FROM (mediation_strings ms
+     JOIN public.version_strings vs ON ((lower(vs.value_name) = ms.value_name_lower)))
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.sdk_strings OWNER TO postgres;
+
+--
 -- Name: sdks; Type: TABLE; Schema: adtech; Owner: postgres
 --
 
@@ -506,52 +573,6 @@ CREATE TABLE adtech.sdks (
 
 
 ALTER TABLE adtech.sdks OWNER TO postgres;
-
---
--- Name: version_strings; Type: TABLE; Schema: public; Owner: postgres
---
-
-CREATE TABLE public.version_strings (
-    id integer NOT NULL,
-    xml_path text NOT NULL,
-    tag text,
-    value_name text NOT NULL
-);
-
-
-ALTER TABLE public.version_strings OWNER TO postgres;
-
---
--- Name: company_sdk_strings; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
---
-
-CREATE MATERIALIZED VIEW adtech.company_sdk_strings AS
- WITH matched_value_patterns AS (
-         SELECT DISTINCT lower(vd.value_name) AS value_name_lower,
-            sd.company_id
-           FROM ((public.version_strings vd
-             JOIN adtech.sdk_packages sp ON ((lower(vd.value_name) ~~ (lower((sp.package_pattern)::text) || '%'::text))))
-             JOIN adtech.sdks sd ON ((sp.sdk_id = sd.id)))
-        ), matched_path_patterns AS (
-         SELECT DISTINCT lower(vd.xml_path) AS xml_path_lower,
-            sd.company_id
-           FROM ((public.version_strings vd
-             JOIN adtech.sdk_paths ptm ON ((lower(vd.xml_path) = lower((ptm.path_pattern)::text))))
-             JOIN adtech.sdks sd ON ((ptm.sdk_id = sd.id)))
-        )
- SELECT vs.id AS version_string_id,
-    mp.company_id
-   FROM (matched_value_patterns mp
-     JOIN public.version_strings vs ON ((lower(vs.value_name) = mp.value_name_lower)))
-UNION
- SELECT vs.id AS version_string_id,
-    mp.company_id
-   FROM (matched_path_patterns mp
-     JOIN public.version_strings vs ON ((lower(vs.xml_path) = mp.xml_path_lower)))
-  WITH NO DATA;
-
-
-ALTER MATERIALIZED VIEW adtech.company_sdk_strings OWNER TO postgres;
 
 --
 -- Name: version_code_sdk_scan_results; Type: TABLE; Schema: public; Owner: postgres
@@ -615,10 +636,10 @@ CREATE MATERIALIZED VIEW adtech.store_app_sdk_strings AS
         )
  SELECT vc.store_app,
     vdm.string_id AS version_string_id,
-    css.company_id
+    css.sdk_id
    FROM ((latest_version_codes vc
      JOIN public.version_details_map vdm ON ((vc.id = vdm.version_code)))
-     LEFT JOIN adtech.company_sdk_strings css ON ((vdm.string_id = css.version_string_id)))
+     LEFT JOIN adtech.sdk_strings css ON ((vdm.string_id = css.version_string_id)))
   WITH NO DATA;
 
 
@@ -844,6 +865,8 @@ CREATE TABLE public.creative_records (
     additional_ad_domain_ids integer[],
     created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
+    click_ids integer[],
+    click_url_ids integer[],
     CONSTRAINT check_advertiser_or_advertiser_domain CHECK (((advertiser_store_app_id IS NOT NULL) OR (advertiser_domain_id IS NOT NULL) OR ((advertiser_store_app_id IS NULL) AND (advertiser_domain_id IS NULL))))
 );
 
@@ -1152,6 +1175,7 @@ CREATE MATERIALIZED VIEW frontend.store_apps_overview AS
     sa.tablet_image_url_1,
     sa.tablet_image_url_2,
     sa.tablet_image_url_3,
+    to_tsvector('simple'::regconfig, (((((COALESCE(sa.name, ''::character varying))::text || ' '::text) || (COALESCE(sa.store_id, ''::character varying))::text) || ' '::text) || (COALESCE(d.name, ''::character varying))::text)) AS textsearchable,
     d.developer_id,
     d.name AS developer_name,
     pd.domain_name AS developer_url,
@@ -1167,7 +1191,9 @@ CREATE MATERIALIZED VIEW frontend.store_apps_overview AS
     lac.run_result,
     lsac.run_at AS api_successful_last_crawled,
     acr.ad_creative_count,
-    amc.ad_mon_creatives
+    amc.ad_mon_creatives,
+    GREATEST(COALESCE(am.installs, (0)::bigint), (COALESCE(am.rating_count, (0)::bigint) * 50)) AS installs_est,
+    GREATEST(COALESCE(saz.installs_sum_4w, (0)::numeric), (COALESCE(saz.ratings_sum_4w, (0)::numeric) * (50)::numeric)) AS installs_sum_4w_est
    FROM ((((((((((((((((public.store_apps sa
      LEFT JOIN public.category_mapping cm ON (((sa.category)::text = (cm.original_category)::text)))
      LEFT JOIN public.developers d ON ((sa.developer = d.id)))
@@ -1255,16 +1281,17 @@ CREATE MATERIALIZED VIEW adtech.combined_store_apps_companies AS
              LEFT JOIN public.domains d ON ((c_1.domain_id = d.id)))
              LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
         ), sdk_based_companies AS (
-         SELECT DISTINCT sac.store_app,
+         SELECT DISTINCT sasd.store_app,
             cm.mapped_category AS app_category,
             sac.company_id,
             ad_1.domain_name AS ad_domain,
             'sdk'::text AS tag_source,
             COALESCE(c_1.parent_company_id, sac.company_id) AS parent_id
-           FROM ((((adtech.store_app_sdk_strings sac
+           FROM (((((adtech.store_app_sdk_strings sasd
+             LEFT JOIN adtech.sdks sac ON ((sac.id = sasd.sdk_id)))
              LEFT JOIN adtech.companies c_1 ON ((sac.company_id = c_1.id)))
              LEFT JOIN public.domains ad_1 ON ((c_1.domain_id = ad_1.id)))
-             LEFT JOIN public.store_apps sa_1 ON ((sac.store_app = sa_1.id)))
+             LEFT JOIN public.store_apps sa_1 ON ((sasd.store_app = sa_1.id)))
              LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
         ), distinct_ad_and_pub_domains AS (
          SELECT DISTINCT pd.domain_name AS publisher_domain_url,
@@ -1354,6 +1381,256 @@ CREATE MATERIALIZED VIEW adtech.combined_store_apps_companies AS
 ALTER MATERIALIZED VIEW adtech.combined_store_apps_companies OWNER TO postgres;
 
 --
+-- Name: store_app_sdk_strings_2025_h1; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.store_app_sdk_strings_2025_h1 AS
+ WITH latest_version_codes AS (
+         SELECT DISTINCT ON (vc_1.store_app) vc_1.id,
+            vc_1.store_app,
+            vc_1.version_code,
+            vc_1.updated_at,
+            vc_1.crawl_result
+           FROM (public.version_codes vc_1
+             JOIN public.version_code_sdk_scan_results vcssr ON ((vc_1.id = vcssr.version_code_id)))
+          WHERE ((vcssr.scan_result = 1) AND (vc_1.updated_at >= '2025-01-01 00:00:00'::timestamp without time zone) AND (vc_1.updated_at < '2025-07-01 00:00:00'::timestamp without time zone))
+          ORDER BY vc_1.store_app, (string_to_array((vc_1.version_code)::text, '.'::text))::bigint[] DESC
+        )
+ SELECT vc.store_app,
+    vdm.string_id AS version_string_id,
+    sd.id AS sdk_id
+   FROM (((latest_version_codes vc
+     JOIN public.version_details_map vdm ON ((vc.id = vdm.version_code)))
+     JOIN adtech.sdk_strings css ON ((vdm.string_id = css.version_string_id)))
+     JOIN adtech.sdks sd ON ((css.sdk_id = sd.id)))
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.store_app_sdk_strings_2025_h1 OWNER TO postgres;
+
+--
+-- Name: combined_store_apps_companies_2025_h1; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.combined_store_apps_companies_2025_h1 AS
+ WITH api_based_companies AS (
+         SELECT DISTINCT saac.store_app,
+            cm.mapped_category AS app_category,
+            cdm.company_id,
+            c_1.parent_company_id AS parent_id,
+            'api_call'::text AS tag_source,
+            COALESCE(cad_1.domain_name, (saac.tld_url)::character varying) AS ad_domain
+           FROM ((((((public.api_calls saac
+             LEFT JOIN public.store_apps sa_1 ON ((saac.store_app = sa_1.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
+             LEFT JOIN public.domains ad_1 ON ((saac.tld_url = (ad_1.domain_name)::text)))
+             LEFT JOIN adtech.company_domain_mapping cdm ON ((ad_1.id = cdm.domain_id)))
+             LEFT JOIN adtech.companies c_1 ON ((cdm.company_id = c_1.id)))
+             LEFT JOIN public.domains cad_1 ON ((c_1.domain_id = cad_1.id)))
+          WHERE ((saac.called_at >= '2025-01-01 00:00:00'::timestamp without time zone) AND (saac.called_at < '2025-07-01 00:00:00'::timestamp without time zone))
+        ), developer_based_companies AS (
+         SELECT DISTINCT sa_1.id AS store_app,
+            cm.mapped_category AS app_category,
+            cd.company_id,
+            d.domain_name AS ad_domain,
+            'developer'::text AS tag_source,
+            COALESCE(c_1.parent_company_id, cd.company_id) AS parent_id
+           FROM ((((adtech.company_developers cd
+             LEFT JOIN public.store_apps sa_1 ON ((cd.developer_id = sa_1.developer)))
+             LEFT JOIN adtech.companies c_1 ON ((cd.company_id = c_1.id)))
+             LEFT JOIN public.domains d ON ((c_1.domain_id = d.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
+        ), sdk_based_companies AS (
+         SELECT DISTINCT sasd.store_app,
+            cm.mapped_category AS app_category,
+            sac.company_id,
+            ad_1.domain_name AS ad_domain,
+            'sdk'::text AS tag_source,
+            COALESCE(c_1.parent_company_id, sac.company_id) AS parent_id
+           FROM (((((adtech.store_app_sdk_strings_2025_h1 sasd
+             LEFT JOIN adtech.sdks sac ON ((sac.id = sasd.sdk_id)))
+             LEFT JOIN adtech.companies c_1 ON ((sac.company_id = c_1.id)))
+             LEFT JOIN public.domains ad_1 ON ((c_1.domain_id = ad_1.id)))
+             LEFT JOIN public.store_apps sa_1 ON ((sasd.store_app = sa_1.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
+        ), distinct_ad_and_pub_domains AS (
+         SELECT DISTINCT pd.domain_name AS publisher_domain_url,
+            ad_1.domain_name AS ad_domain_url,
+            aae.relationship
+           FROM ((((public.app_ads_entrys aae
+             LEFT JOIN public.domains ad_1 ON ((aae.ad_domain = ad_1.id)))
+             LEFT JOIN public.app_ads_map aam ON ((aae.id = aam.app_ads_entry)))
+             LEFT JOIN public.domains pd ON ((aam.pub_domain = pd.id)))
+             LEFT JOIN public.adstxt_crawl_results pdcr ON ((pd.id = pdcr.domain_id)))
+          WHERE ((pdcr.crawled_at - aam.updated_at) < '01:00:00'::interval)
+        ), combined_sources AS (
+         SELECT api_based_companies.store_app,
+            api_based_companies.app_category,
+            api_based_companies.company_id,
+            api_based_companies.parent_id,
+            api_based_companies.ad_domain,
+            api_based_companies.tag_source
+           FROM api_based_companies
+        UNION ALL
+         SELECT sdk_based_companies.store_app,
+            sdk_based_companies.app_category,
+            sdk_based_companies.company_id,
+            sdk_based_companies.parent_id,
+            sdk_based_companies.ad_domain,
+            sdk_based_companies.tag_source
+           FROM sdk_based_companies
+        )
+ SELECT cs.ad_domain,
+    cs.store_app,
+    sa.category AS app_category,
+    c.id AS company_id,
+    COALESCE(c.parent_company_id, c.id) AS parent_id,
+        CASE
+            WHEN (sa.sdk_successful_last_crawled IS NOT NULL) THEN bool_or((cs.tag_source = 'sdk'::text))
+            ELSE NULL::boolean
+        END AS sdk,
+        CASE
+            WHEN (sa.api_successful_last_crawled IS NOT NULL) THEN bool_or((cs.tag_source = 'api_call'::text))
+            ELSE NULL::boolean
+        END AS api_call,
+    bool_or((cs.tag_source = 'app_ads_direct'::text)) AS app_ads_direct,
+    bool_or((cs.tag_source = 'app_ads_reseller'::text)) AS app_ads_reseller
+   FROM (((combined_sources cs
+     LEFT JOIN frontend.store_apps_overview sa ON ((cs.store_app = sa.id)))
+     LEFT JOIN public.domains ad ON (((cs.ad_domain)::text = (ad.domain_name)::text)))
+     LEFT JOIN adtech.companies c ON ((ad.id = c.domain_id)))
+  GROUP BY cs.ad_domain, cs.store_app, sa.category, c.id, c.parent_company_id, sa.sdk_successful_last_crawled, sa.api_successful_last_crawled
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.combined_store_apps_companies_2025_h1 OWNER TO postgres;
+
+--
+-- Name: store_app_sdk_strings_2025_h2; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.store_app_sdk_strings_2025_h2 AS
+ WITH latest_version_codes AS (
+         SELECT DISTINCT ON (vc_1.store_app) vc_1.id,
+            vc_1.store_app,
+            vc_1.version_code,
+            vc_1.updated_at,
+            vc_1.crawl_result
+           FROM (public.version_codes vc_1
+             JOIN public.version_code_sdk_scan_results vcssr ON ((vc_1.id = vcssr.version_code_id)))
+          WHERE ((vcssr.scan_result = 1) AND (vc_1.updated_at >= '2025-01-01 00:00:00'::timestamp without time zone) AND (vc_1.updated_at < '2026-01-01 00:00:00'::timestamp without time zone))
+          ORDER BY vc_1.store_app, (string_to_array((vc_1.version_code)::text, '.'::text))::bigint[] DESC
+        )
+ SELECT vc.store_app,
+    vdm.string_id AS version_string_id,
+    sd.id AS sdk_id
+   FROM (((latest_version_codes vc
+     JOIN public.version_details_map vdm ON ((vc.id = vdm.version_code)))
+     JOIN adtech.sdk_strings css ON ((vdm.string_id = css.version_string_id)))
+     JOIN adtech.sdks sd ON ((css.sdk_id = sd.id)))
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.store_app_sdk_strings_2025_h2 OWNER TO postgres;
+
+--
+-- Name: combined_store_apps_companies_2025_h2; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.combined_store_apps_companies_2025_h2 AS
+ WITH api_based_companies AS (
+         SELECT DISTINCT saac.store_app,
+            cm.mapped_category AS app_category,
+            cdm.company_id,
+            c_1.parent_company_id AS parent_id,
+            'api_call'::text AS tag_source,
+            COALESCE(cad_1.domain_name, (saac.tld_url)::character varying) AS ad_domain
+           FROM ((((((public.api_calls saac
+             LEFT JOIN public.store_apps sa_1 ON ((saac.store_app = sa_1.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
+             LEFT JOIN public.domains ad_1 ON ((saac.tld_url = (ad_1.domain_name)::text)))
+             LEFT JOIN adtech.company_domain_mapping cdm ON ((ad_1.id = cdm.domain_id)))
+             LEFT JOIN adtech.companies c_1 ON ((cdm.company_id = c_1.id)))
+             LEFT JOIN public.domains cad_1 ON ((c_1.domain_id = cad_1.id)))
+          WHERE ((saac.called_at >= '2025-01-01 00:00:00'::timestamp without time zone) AND (saac.called_at < '2026-01-01 00:00:00'::timestamp without time zone))
+        ), developer_based_companies AS (
+         SELECT DISTINCT sa_1.id AS store_app,
+            cm.mapped_category AS app_category,
+            cd.company_id,
+            d.domain_name AS ad_domain,
+            'developer'::text AS tag_source,
+            COALESCE(c_1.parent_company_id, cd.company_id) AS parent_id
+           FROM ((((adtech.company_developers cd
+             LEFT JOIN public.store_apps sa_1 ON ((cd.developer_id = sa_1.developer)))
+             LEFT JOIN adtech.companies c_1 ON ((cd.company_id = c_1.id)))
+             LEFT JOIN public.domains d ON ((c_1.domain_id = d.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
+        ), sdk_based_companies AS (
+         SELECT DISTINCT sasd.store_app,
+            cm.mapped_category AS app_category,
+            sac.company_id,
+            ad_1.domain_name AS ad_domain,
+            'sdk'::text AS tag_source,
+            COALESCE(c_1.parent_company_id, sac.company_id) AS parent_id
+           FROM (((((adtech.store_app_sdk_strings_2025_h2 sasd
+             LEFT JOIN adtech.sdks sac ON ((sac.id = sasd.sdk_id)))
+             LEFT JOIN adtech.companies c_1 ON ((sac.company_id = c_1.id)))
+             LEFT JOIN public.domains ad_1 ON ((c_1.domain_id = ad_1.id)))
+             LEFT JOIN public.store_apps sa_1 ON ((sasd.store_app = sa_1.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa_1.category)::text = (cm.original_category)::text)))
+        ), distinct_ad_and_pub_domains AS (
+         SELECT DISTINCT pd.domain_name AS publisher_domain_url,
+            ad_1.domain_name AS ad_domain_url,
+            aae.relationship
+           FROM ((((public.app_ads_entrys aae
+             LEFT JOIN public.domains ad_1 ON ((aae.ad_domain = ad_1.id)))
+             LEFT JOIN public.app_ads_map aam ON ((aae.id = aam.app_ads_entry)))
+             LEFT JOIN public.domains pd ON ((aam.pub_domain = pd.id)))
+             LEFT JOIN public.adstxt_crawl_results pdcr ON ((pd.id = pdcr.domain_id)))
+          WHERE ((pdcr.crawled_at - aam.updated_at) < '01:00:00'::interval)
+        ), combined_sources AS (
+         SELECT api_based_companies.store_app,
+            api_based_companies.app_category,
+            api_based_companies.company_id,
+            api_based_companies.parent_id,
+            api_based_companies.ad_domain,
+            api_based_companies.tag_source
+           FROM api_based_companies
+        UNION ALL
+         SELECT sdk_based_companies.store_app,
+            sdk_based_companies.app_category,
+            sdk_based_companies.company_id,
+            sdk_based_companies.parent_id,
+            sdk_based_companies.ad_domain,
+            sdk_based_companies.tag_source
+           FROM sdk_based_companies
+        )
+ SELECT cs.ad_domain,
+    cs.store_app,
+    sa.category AS app_category,
+    c.id AS company_id,
+    COALESCE(c.parent_company_id, c.id) AS parent_id,
+        CASE
+            WHEN (sa.sdk_successful_last_crawled IS NOT NULL) THEN bool_or((cs.tag_source = 'sdk'::text))
+            ELSE NULL::boolean
+        END AS sdk,
+        CASE
+            WHEN (sa.api_successful_last_crawled IS NOT NULL) THEN bool_or((cs.tag_source = 'api_call'::text))
+            ELSE NULL::boolean
+        END AS api_call,
+    bool_or((cs.tag_source = 'app_ads_direct'::text)) AS app_ads_direct,
+    bool_or((cs.tag_source = 'app_ads_reseller'::text)) AS app_ads_reseller
+   FROM (((combined_sources cs
+     LEFT JOIN frontend.store_apps_overview sa ON ((cs.store_app = sa.id)))
+     LEFT JOIN public.domains ad ON (((cs.ad_domain)::text = (ad.domain_name)::text)))
+     LEFT JOIN adtech.companies c ON ((ad.id = c.domain_id)))
+  GROUP BY cs.ad_domain, cs.store_app, sa.category, c.id, c.parent_company_id, sa.sdk_successful_last_crawled, sa.api_successful_last_crawled
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.combined_store_apps_companies_2025_h2 OWNER TO postgres;
+
+--
 -- Name: combined_store_apps_parent_companies; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
 --
 
@@ -1418,6 +1695,171 @@ CREATE MATERIALIZED VIEW adtech.company_categories AS
 
 
 ALTER MATERIALIZED VIEW adtech.company_categories OWNER TO postgres;
+
+--
+-- Name: company_mediation_adapters; Type: TABLE; Schema: adtech; Owner: postgres
+--
+
+CREATE TABLE adtech.company_mediation_adapters (
+    company_id integer NOT NULL,
+    adapter_pattern character varying(100) NOT NULL
+);
+
+
+ALTER TABLE adtech.company_mediation_adapters OWNER TO postgres;
+
+--
+-- Name: store_app_ranks_weekly; Type: TABLE; Schema: frontend; Owner: postgres
+--
+
+CREATE TABLE frontend.store_app_ranks_weekly (
+    rank smallint NOT NULL,
+    best_rank smallint NOT NULL,
+    country smallint NOT NULL,
+    store_collection smallint NOT NULL,
+    store_category smallint NOT NULL,
+    crawled_date date NOT NULL,
+    store_app integer NOT NULL
+);
+
+
+ALTER TABLE frontend.store_app_ranks_weekly OWNER TO postgres;
+
+--
+-- Name: company_share_change_2025; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.company_share_change_2025 AS
+ WITH limit_apps AS (
+         SELECT DISTINCT store_app_ranks_weekly.store_app
+           FROM frontend.store_app_ranks_weekly
+          WHERE ((store_app_ranks_weekly.crawled_date >= '2025-01-01'::date) AND (store_app_ranks_weekly.crawled_date < '2026-01-01'::date))
+        ), totals AS (
+         SELECT 'h1'::text AS half,
+            count(DISTINCT combined_store_apps_companies_2025_h1.store_app) AS total_apps
+           FROM adtech.combined_store_apps_companies_2025_h1
+          WHERE (combined_store_apps_companies_2025_h1.sdk AND (combined_store_apps_companies_2025_h1.store_app IN ( SELECT limit_apps.store_app
+                   FROM limit_apps)))
+        UNION ALL
+         SELECT 'h2'::text AS half,
+            count(DISTINCT combined_store_apps_companies_2025_h2.store_app) AS total_apps
+           FROM adtech.combined_store_apps_companies_2025_h2
+          WHERE (combined_store_apps_companies_2025_h2.sdk AND (combined_store_apps_companies_2025_h2.store_app IN ( SELECT limit_apps.store_app
+                   FROM limit_apps)))
+        ), domain_counts AS (
+         SELECT 'h1'::text AS half,
+            combined_store_apps_companies_2025_h1.ad_domain,
+            count(DISTINCT combined_store_apps_companies_2025_h1.store_app) AS app_count
+           FROM adtech.combined_store_apps_companies_2025_h1
+          WHERE (combined_store_apps_companies_2025_h1.sdk AND (combined_store_apps_companies_2025_h1.store_app IN ( SELECT limit_apps.store_app
+                   FROM limit_apps)))
+          GROUP BY combined_store_apps_companies_2025_h1.ad_domain
+        UNION ALL
+         SELECT 'h2'::text AS half,
+            combined_store_apps_companies_2025_h2.ad_domain,
+            count(DISTINCT combined_store_apps_companies_2025_h2.store_app) AS app_count
+           FROM adtech.combined_store_apps_companies_2025_h2
+          WHERE (combined_store_apps_companies_2025_h2.sdk AND (combined_store_apps_companies_2025_h2.store_app IN ( SELECT limit_apps.store_app
+                   FROM limit_apps)))
+          GROUP BY combined_store_apps_companies_2025_h2.ad_domain
+        ), shares AS (
+         SELECT d.half,
+            d.ad_domain,
+            d.app_count,
+            t.total_apps,
+            ((d.app_count)::numeric / (NULLIF(t.total_apps, 0))::numeric) AS pct_share
+           FROM (domain_counts d
+             JOIN totals t ON ((t.half = d.half)))
+        ), shares_h1 AS (
+         SELECT shares.half,
+            shares.ad_domain,
+            shares.app_count,
+            shares.total_apps,
+            shares.pct_share
+           FROM shares
+          WHERE (shares.half = 'h1'::text)
+        ), shares_h2 AS (
+         SELECT shares.half,
+            shares.ad_domain,
+            shares.app_count,
+            shares.total_apps,
+            shares.pct_share
+           FROM shares
+          WHERE (shares.half = 'h2'::text)
+        )
+ SELECT COALESCE(s2.ad_domain, s1.ad_domain) AS ad_domain,
+    s1.app_count AS apps_h1,
+    s1.total_apps AS total_apps_h1,
+    round((COALESCE(s1.pct_share, (0)::numeric) * (100)::numeric), 4) AS share_h1_pct,
+    s2.app_count AS apps_h2,
+    s2.total_apps AS total_apps_h2,
+    round((COALESCE(s2.pct_share, (0)::numeric) * (100)::numeric), 4) AS share_h2_pct,
+    (COALESCE(s2.app_count, (0)::bigint) - COALESCE(s1.app_count, (0)::bigint)) AS net_app_change,
+        CASE
+            WHEN ((s1.app_count IS NULL) OR (s1.app_count = 0)) THEN 100.00
+            ELSE round(((((COALESCE(s2.app_count, (0)::bigint) - s1.app_count))::numeric / (s1.app_count)::numeric) * (100)::numeric), 2)
+        END AS app_growth_pct,
+    round(((COALESCE(s2.pct_share, (0)::numeric) - COALESCE(s1.pct_share, (0)::numeric)) * (100)::numeric), 6) AS share_change_pp
+   FROM (shares_h1 s1
+     FULL JOIN shares_h2 s2 ON (((s1.ad_domain)::text = (s2.ad_domain)::text)))
+  ORDER BY (round(((COALESCE(s2.pct_share, (0)::numeric) - COALESCE(s1.pct_share, (0)::numeric)) * (100)::numeric), 6)) DESC NULLS LAST
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.company_share_change_2025 OWNER TO postgres;
+
+--
+-- Name: company_shares_2025_common; Type: MATERIALIZED VIEW; Schema: adtech; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW adtech.company_shares_2025_common AS
+ WITH common_apps AS (
+         SELECT h1.store_app
+           FROM adtech.store_app_sdk_strings_2025_h1 h1
+        INTERSECT
+         SELECT h2.store_app
+           FROM adtech.store_app_sdk_strings_2025_h2 h2
+        ), h1_stats AS (
+         SELECT sd.company_id,
+            count(DISTINCT store_app_sdk_strings_2025_h1.store_app) AS h1_app_count
+           FROM (adtech.store_app_sdk_strings_2025_h1
+             JOIN adtech.sdks sd ON ((store_app_sdk_strings_2025_h1.sdk_id = sd.id)))
+          WHERE (store_app_sdk_strings_2025_h1.store_app IN ( SELECT common_apps.store_app
+                   FROM common_apps))
+          GROUP BY sd.company_id
+        ), h2_stats AS (
+         SELECT sd.company_id,
+            count(DISTINCT store_app_sdk_strings_2025_h2.store_app) AS h2_app_count
+           FROM (adtech.store_app_sdk_strings_2025_h2
+             JOIN adtech.sdks sd ON ((store_app_sdk_strings_2025_h2.sdk_id = sd.id)))
+          WHERE (store_app_sdk_strings_2025_h2.store_app IN ( SELECT common_apps.store_app
+                   FROM common_apps))
+          GROUP BY sd.company_id
+        ), comb AS (
+         SELECT COALESCE(h1.company_id, h2.company_id) AS sdk_company_id,
+            ( SELECT count(*) AS count
+                   FROM common_apps) AS total_app_count,
+            h1.h1_app_count,
+            h2.h2_app_count,
+            (h2.h2_app_count - h1.h1_app_count) AS net_migration,
+            round((((h2.h2_app_count)::numeric / (h1.h1_app_count)::numeric) - (1)::numeric), 4) AS round
+           FROM (h1_stats h1
+             FULL JOIN h2_stats h2 ON ((h1.company_id = h2.company_id)))
+        )
+ SELECT co.sdk_company_id,
+    co.total_app_count,
+    co.h1_app_count,
+    co.h2_app_count,
+    co.net_migration,
+    co.round,
+    d.domain_name AS company_domain
+   FROM ((comb co
+     LEFT JOIN adtech.companies c ON ((co.sdk_company_id = c.id)))
+     LEFT JOIN public.domains d ON ((d.id = c.domain_id)))
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW adtech.company_shares_2025_common OWNER TO postgres;
 
 --
 -- Name: sdk_packages_id_seq; Type: SEQUENCE; Schema: adtech; Owner: postgres
@@ -1509,12 +1951,12 @@ ALTER SEQUENCE adtech.url_redirect_chains_id_seq OWNED BY adtech.url_redirect_ch
 CREATE TABLE adtech.urls (
     id integer NOT NULL,
     url text NOT NULL,
-    url_hash character(32) GENERATED ALWAYS AS (md5(url)) STORED,
     domain_id integer,
     scheme text NOT NULL,
     is_deep_link boolean GENERATED ALWAYS AS ((scheme <> ALL (ARRAY['http'::text, 'https'::text, 'ftp'::text]))) STORED,
     created_at timestamp with time zone DEFAULT now(),
-    hostname text
+    hostname text,
+    url_hash character(32)
 );
 
 
@@ -1961,14 +2403,60 @@ ALTER MATERIALIZED VIEW frontend.api_call_countries OWNER TO postgres;
 
 CREATE TABLE frontend.app_keyword_ranks_daily (
     crawled_date date NOT NULL,
+    store smallint NOT NULL,
     country smallint NOT NULL,
-    app_rank smallint NOT NULL,
     keyword_id integer NOT NULL,
-    store_app integer NOT NULL
+    store_app integer NOT NULL,
+    app_rank smallint NOT NULL
 );
 
 
 ALTER TABLE frontend.app_keyword_ranks_daily OWNER TO postgres;
+
+--
+-- Name: app_keyword_rank_stats; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW frontend.app_keyword_rank_stats AS
+ WITH latest_per_country AS (
+         SELECT app_keyword_ranks_daily.country,
+            max(app_keyword_ranks_daily.crawled_date) AS max_crawled_date
+           FROM frontend.app_keyword_ranks_daily
+          GROUP BY app_keyword_ranks_daily.country
+        ), d30_keywords AS (
+         SELECT akr.country,
+            akr.store_app,
+            akr.keyword_id,
+            min(akr.app_rank) AS d30_best_rank
+           FROM frontend.app_keyword_ranks_daily akr
+          WHERE (akr.crawled_date >= (CURRENT_DATE - '30 days'::interval))
+          GROUP BY akr.country, akr.store_app, akr.keyword_id
+        ), latest_ranks AS (
+         SELECT kr.country,
+            kr.store_app,
+            kr.keyword_id,
+            kr.app_rank AS latest_app_rank
+           FROM (frontend.app_keyword_ranks_daily kr
+             JOIN latest_per_country lpc ON (((kr.country = lpc.country) AND (kr.crawled_date = lpc.max_crawled_date))))
+        ), all_ranked_keywords AS (
+         SELECT rk.country,
+            rk.store_app,
+            rk.keyword_id,
+            rk.d30_best_rank,
+            lk.latest_app_rank
+           FROM (d30_keywords rk
+             LEFT JOIN latest_ranks lk ON (((lk.country = rk.country) AND (lk.store_app = rk.store_app) AND (lk.keyword_id = rk.keyword_id))))
+        )
+ SELECT country,
+    store_app,
+    keyword_id,
+    d30_best_rank,
+    latest_app_rank
+   FROM all_ranked_keywords
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW frontend.app_keyword_rank_stats OWNER TO postgres;
 
 --
 -- Name: apps_new_monthly; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
@@ -1981,6 +2469,7 @@ CREATE MATERIALIZED VIEW frontend.apps_new_monthly AS
             sa_1.store_id,
             sa_1.store,
             sa_1.category,
+            sa_1.developer_name,
             sa_1.rating,
             sa_1.installs,
             sa_1.installs_sum_1w,
@@ -1993,7 +2482,7 @@ CREATE MATERIALIZED VIEW frontend.apps_new_monthly AS
             sa_1.created_at,
             sa_1.updated_at,
             sa_1.crawl_result,
-            sa_1.icon_url_512,
+            sa_1.icon_url_100,
             sa_1.release_date,
             sa_1.rating_count,
             sa_1.featured_image_url,
@@ -2007,39 +2496,38 @@ CREATE MATERIALIZED VIEW frontend.apps_new_monthly AS
            FROM frontend.store_apps_overview sa_1
           WHERE ((sa_1.release_date >= (CURRENT_DATE - '30 days'::interval)) AND (sa_1.created_at >= (CURRENT_DATE - '45 days'::interval)) AND (sa_1.crawl_result = 1))
         )
- SELECT ra.id,
-    ra.name,
-    ra.store_id,
-    ra.store,
-    ra.category,
-    ra.rating,
-    ra.installs,
-    ra.installs_sum_1w,
-    ra.installs_sum_4w,
-    ra.ratings_sum_1w,
-    ra.ratings_sum_4w,
-    ra.store_last_updated,
-    ra.ad_supported,
-    ra.in_app_purchases,
-    ra.created_at,
-    ra.updated_at,
-    ra.crawl_result,
-    sa.icon_url_100,
-    ra.icon_url_512,
-    ra.release_date,
-    ra.rating_count,
-    ra.featured_image_url,
-    ra.phone_image_url_1,
-    ra.phone_image_url_2,
-    ra.phone_image_url_3,
-    ra.tablet_image_url_1,
-    ra.tablet_image_url_2,
-    ra.tablet_image_url_3,
-    ra.category AS app_category,
-    ra.rn
-   FROM (rankedapps ra
-     LEFT JOIN public.store_apps sa ON ((ra.id = sa.id)))
-  WHERE (ra.rn <= 100)
+ SELECT id,
+    name,
+    store_id,
+    store,
+    category,
+    developer_name,
+    rating,
+    installs,
+    installs_sum_1w,
+    installs_sum_4w,
+    ratings_sum_1w,
+    ratings_sum_4w,
+    store_last_updated,
+    ad_supported,
+    in_app_purchases,
+    created_at,
+    updated_at,
+    crawl_result,
+    icon_url_100,
+    release_date,
+    rating_count,
+    featured_image_url,
+    phone_image_url_1,
+    phone_image_url_2,
+    phone_image_url_3,
+    tablet_image_url_1,
+    tablet_image_url_2,
+    tablet_image_url_3,
+    category AS app_category,
+    rn
+   FROM rankedapps ra
+  WHERE (rn <= 100)
   WITH NO DATA;
 
 
@@ -2056,6 +2544,7 @@ CREATE MATERIALIZED VIEW frontend.apps_new_weekly AS
             sa_1.store_id,
             sa_1.store,
             sa_1.category,
+            sa_1.developer_name,
             sa_1.rating,
             sa_1.installs,
             sa_1.installs_sum_1w,
@@ -2068,7 +2557,7 @@ CREATE MATERIALIZED VIEW frontend.apps_new_weekly AS
             sa_1.created_at,
             sa_1.updated_at,
             sa_1.crawl_result,
-            sa_1.icon_url_512,
+            sa_1.icon_url_100,
             sa_1.release_date,
             sa_1.rating_count,
             sa_1.featured_image_url,
@@ -2082,39 +2571,38 @@ CREATE MATERIALIZED VIEW frontend.apps_new_weekly AS
            FROM frontend.store_apps_overview sa_1
           WHERE ((sa_1.release_date >= (CURRENT_DATE - '7 days'::interval)) AND (sa_1.created_at >= (CURRENT_DATE - '11 days'::interval)) AND (sa_1.crawl_result = 1))
         )
- SELECT ra.id,
-    ra.name,
-    ra.store_id,
-    ra.store,
-    ra.category,
-    ra.rating,
-    ra.installs,
-    ra.installs_sum_1w,
-    ra.installs_sum_4w,
-    ra.ratings_sum_1w,
-    ra.ratings_sum_4w,
-    ra.store_last_updated,
-    ra.ad_supported,
-    ra.in_app_purchases,
-    ra.created_at,
-    ra.updated_at,
-    ra.crawl_result,
-    sa.icon_url_100,
-    ra.icon_url_512,
-    ra.release_date,
-    ra.rating_count,
-    ra.featured_image_url,
-    ra.phone_image_url_1,
-    ra.phone_image_url_2,
-    ra.phone_image_url_3,
-    ra.tablet_image_url_1,
-    ra.tablet_image_url_2,
-    ra.tablet_image_url_3,
-    ra.category AS app_category,
-    ra.rn
-   FROM (rankedapps ra
-     LEFT JOIN public.store_apps sa ON ((ra.id = sa.id)))
-  WHERE (ra.rn <= 100)
+ SELECT id,
+    name,
+    store_id,
+    store,
+    category,
+    developer_name,
+    rating,
+    installs,
+    installs_sum_1w,
+    installs_sum_4w,
+    ratings_sum_1w,
+    ratings_sum_4w,
+    store_last_updated,
+    ad_supported,
+    in_app_purchases,
+    created_at,
+    updated_at,
+    crawl_result,
+    icon_url_100,
+    release_date,
+    rating_count,
+    featured_image_url,
+    phone_image_url_1,
+    phone_image_url_2,
+    phone_image_url_3,
+    tablet_image_url_1,
+    tablet_image_url_2,
+    tablet_image_url_3,
+    category AS app_category,
+    rn
+   FROM rankedapps ra
+  WHERE (rn <= 100)
   WITH NO DATA;
 
 
@@ -2131,6 +2619,8 @@ CREATE MATERIALIZED VIEW frontend.apps_new_yearly AS
             sa_1.store_id,
             sa_1.store,
             sa_1.category,
+            sa_1.developer_name,
+            sa_1.icon_url_100,
             sa_1.rating,
             sa_1.installs,
             sa_1.installs_sum_1w,
@@ -2157,39 +2647,38 @@ CREATE MATERIALIZED VIEW frontend.apps_new_yearly AS
            FROM frontend.store_apps_overview sa_1
           WHERE ((sa_1.release_date >= (CURRENT_DATE - '365 days'::interval)) AND (sa_1.created_at >= (CURRENT_DATE - '380 days'::interval)) AND (sa_1.crawl_result = 1))
         )
- SELECT ra.id,
-    ra.name,
-    ra.store_id,
-    ra.store,
-    ra.category,
-    ra.rating,
-    ra.installs,
-    ra.installs_sum_1w,
-    ra.installs_sum_4w,
-    ra.ratings_sum_1w,
-    ra.ratings_sum_4w,
-    ra.store_last_updated,
-    ra.ad_supported,
-    ra.in_app_purchases,
-    ra.created_at,
-    ra.updated_at,
-    ra.crawl_result,
-    sa.icon_url_100,
-    ra.icon_url_512,
-    ra.release_date,
-    ra.rating_count,
-    ra.featured_image_url,
-    ra.phone_image_url_1,
-    ra.phone_image_url_2,
-    ra.phone_image_url_3,
-    ra.tablet_image_url_1,
-    ra.tablet_image_url_2,
-    ra.tablet_image_url_3,
-    ra.category AS app_category,
-    ra.rn
-   FROM (rankedapps ra
-     LEFT JOIN public.store_apps sa ON ((ra.id = sa.id)))
-  WHERE (ra.rn <= 100)
+ SELECT id,
+    name,
+    store_id,
+    store,
+    category,
+    developer_name,
+    rating,
+    installs,
+    installs_sum_1w,
+    installs_sum_4w,
+    ratings_sum_1w,
+    ratings_sum_4w,
+    store_last_updated,
+    ad_supported,
+    in_app_purchases,
+    created_at,
+    updated_at,
+    crawl_result,
+    icon_url_100,
+    release_date,
+    rating_count,
+    featured_image_url,
+    phone_image_url_1,
+    phone_image_url_2,
+    phone_image_url_3,
+    tablet_image_url_1,
+    tablet_image_url_2,
+    tablet_image_url_3,
+    category AS app_category,
+    rn
+   FROM rankedapps ra
+  WHERE (rn <= 100)
   WITH NO DATA;
 
 
@@ -2200,62 +2689,133 @@ ALTER MATERIALIZED VIEW frontend.apps_new_yearly OWNER TO postgres;
 --
 
 CREATE MATERIALIZED VIEW frontend.category_tag_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
-        ), distinct_apps_group AS (
-         SELECT sa.store,
-            csac.store_app,
-            csac.app_category,
-            tag.tag_source,
-            sa.installs,
-            sa.rating_count
-           FROM ((adtech.combined_store_apps_companies csac
-             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
+ WITH distinct_apps_group AS (
+         SELECT DISTINCT csac.store_app,
+            tag.tag_source
+           FROM (adtech.combined_store_apps_companies csac
              CROSS JOIN LATERAL ( VALUES ('sdk'::text,csac.sdk), ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
           WHERE (tag.present IS TRUE)
         )
- SELECT dag.store,
-    dag.app_category,
+ SELECT sa.store,
+    sa.category AS app_category,
     dag.tag_source,
     count(DISTINCT dag.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(dag.installs) AS installs_total,
-    sum(dag.rating_count) AS rating_count_total
+    sum(sa.installs_sum_4w_est) AS installs_d30,
+    sum(sa.installs_est) AS installs_total
    FROM (distinct_apps_group dag
-     LEFT JOIN d30_counts dc ON ((dag.store_app = dc.store_app)))
-  GROUP BY dag.store, dag.app_category, dag.tag_source
+     LEFT JOIN frontend.store_apps_overview sa ON ((dag.store_app = sa.id)))
+  GROUP BY sa.store, sa.category, dag.tag_source
   WITH NO DATA;
 
 
 ALTER MATERIALIZED VIEW frontend.category_tag_stats OWNER TO postgres;
 
 --
+-- Name: category_tag_type_stats; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW frontend.category_tag_type_stats AS
+ WITH minimized_company_categories AS (
+         SELECT company_categories.company_id,
+            min(company_categories.category_id) AS category_id
+           FROM adtech.company_categories
+          GROUP BY company_categories.company_id
+        ), api_and_app_ads AS (
+         SELECT x.store,
+            x.app_category,
+            x.tag_source,
+            x.type_url_slug,
+            count(*) AS app_count,
+            sum(x.installs_sum_4w_est) AS installs_d30,
+            sum(x.installs_est) AS installs_total
+           FROM ( SELECT DISTINCT csac.store_app,
+                    sa.store,
+                    csac.app_category,
+                    tag.tag_source,
+                        CASE
+                            WHEN (tag.tag_source ~~ 'app_ads%'::text) THEN 'ad-networks'::character varying
+                            ELSE cats.url_slug
+                        END AS type_url_slug,
+                    sa.installs_sum_4w_est,
+                    sa.installs_est
+                   FROM ((((adtech.combined_store_apps_companies csac
+                     LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
+                     JOIN minimized_company_categories mcc ON ((csac.company_id = mcc.company_id)))
+                     LEFT JOIN adtech.categories cats ON ((mcc.category_id = cats.id)))
+                     CROSS JOIN LATERAL ( VALUES ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
+                  WHERE ((tag.present IS TRUE) AND (sa.id IS NOT NULL))) x
+          GROUP BY x.store, x.app_category, x.tag_source, x.type_url_slug
+        ), store_app_sdks AS (
+         SELECT DISTINCT sass.store_app,
+            sass.sdk_id
+           FROM adtech.store_app_sdk_strings sass
+          WHERE (sass.sdk_id IS NOT NULL)
+        ), sdk_and_mediation AS (
+         SELECT x.store,
+            x.app_category,
+            'sdk'::text AS tag_source,
+            x.type_url_slug,
+            count(*) AS app_count,
+            sum(x.installs_sum_4w_est) AS installs_d30,
+            sum(x.installs_est) AS installs_total
+           FROM ( SELECT DISTINCT sas.store_app,
+                    sa.store,
+                    sa.category AS app_category,
+                    cats.url_slug AS type_url_slug,
+                    sa.installs_sum_4w_est,
+                    sa.installs_est
+                   FROM (((store_app_sdks sas
+                     LEFT JOIN frontend.store_apps_overview sa ON ((sas.store_app = sa.id)))
+                     LEFT JOIN adtech.sdk_categories sc ON ((sas.sdk_id = sc.sdk_id)))
+                     LEFT JOIN adtech.categories cats ON ((sc.category_id = cats.id)))
+                  WHERE (sa.id IS NOT NULL)) x
+          GROUP BY x.store, x.app_category, x.type_url_slug
+        )
+ SELECT api_and_app_ads.store,
+    api_and_app_ads.app_category,
+    api_and_app_ads.tag_source,
+    api_and_app_ads.type_url_slug,
+    api_and_app_ads.app_count,
+    api_and_app_ads.installs_d30,
+    api_and_app_ads.installs_total
+   FROM api_and_app_ads
+UNION ALL
+ SELECT sdk_and_mediation.store,
+    sdk_and_mediation.app_category,
+    sdk_and_mediation.tag_source,
+    sdk_and_mediation.type_url_slug,
+    sdk_and_mediation.app_count,
+    sdk_and_mediation.installs_d30,
+    sdk_and_mediation.installs_total
+   FROM sdk_and_mediation
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW frontend.category_tag_type_stats OWNER TO postgres;
+
+--
 -- Name: companies_apps_overview; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
 --
 
 CREATE MATERIALIZED VIEW frontend.companies_apps_overview AS
- WITH store_app_sdk_companies AS (
+ WITH store_app_sdk_company_category AS (
          SELECT DISTINCT savs.store_app,
-            savs.company_id
-           FROM adtech.store_app_sdk_strings savs
+            sd.company_id,
+            sc.category_id
+           FROM ((adtech.store_app_sdk_strings savs
+             LEFT JOIN adtech.sdks sd ON ((savs.sdk_id = sd.id)))
+             JOIN adtech.sdk_categories sc ON ((savs.sdk_id = sc.sdk_id)))
         )
  SELECT sa.store_id,
     sacs.company_id,
     c.name AS company_name,
     d.domain_name AS company_domain,
     cc2.url_slug AS category_slug
-   FROM (((((store_app_sdk_companies sacs
+   FROM ((((store_app_sdk_company_category sacs
      LEFT JOIN public.store_apps sa ON ((sacs.store_app = sa.id)))
      LEFT JOIN adtech.companies c ON ((sacs.company_id = c.id)))
      LEFT JOIN public.domains d ON ((c.domain_id = d.id)))
-     LEFT JOIN adtech.company_categories cc ON ((c.id = cc.company_id)))
-     LEFT JOIN adtech.categories cc2 ON ((cc.category_id = cc2.id)))
+     LEFT JOIN adtech.categories cc2 ON ((sacs.category_id = cc2.id)))
   WHERE (sacs.company_id IS NOT NULL)
   WITH NO DATA;
 
@@ -2267,37 +2827,17 @@ ALTER MATERIALIZED VIEW frontend.companies_apps_overview OWNER TO postgres;
 --
 
 CREATE MATERIALIZED VIEW frontend.companies_category_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
-        ), distinct_apps_group AS (
-         SELECT sa.store,
-            csac.store_app,
-            csac.app_category,
-            csac.ad_domain AS company_domain,
-            c.name AS company_name,
-            sa.installs,
-            sa.rating_count
-           FROM ((adtech.combined_store_apps_companies csac
-             LEFT JOIN adtech.companies c ON ((csac.company_id = c.id)))
-             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
-        )
- SELECT dag.store,
-    dag.app_category,
-    dag.company_domain,
-    dag.company_name,
-    count(DISTINCT dag.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(dag.installs) AS installs_total,
-    sum(dag.rating_count) AS rating_count_total
-   FROM (distinct_apps_group dag
-     LEFT JOIN d30_counts dc ON ((dag.store_app = dc.store_app)))
-  GROUP BY dag.store, dag.app_category, dag.company_domain, dag.company_name
+ SELECT sa.store,
+    sa.category AS app_category,
+    csac.ad_domain AS company_domain,
+    c.name AS company_name,
+    count(DISTINCT csac.store_app) AS app_count,
+    sum(sa.installs_est) AS installs_total,
+    sum(sa.installs_sum_4w_est) AS installs_d30
+   FROM ((adtech.combined_store_apps_companies csac
+     LEFT JOIN adtech.companies c ON ((csac.company_id = c.id)))
+     LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
+  GROUP BY sa.store, sa.category, csac.ad_domain, c.name
   WITH NO DATA;
 
 
@@ -2308,41 +2848,28 @@ ALTER MATERIALIZED VIEW frontend.companies_category_stats OWNER TO postgres;
 --
 
 CREATE MATERIALIZED VIEW frontend.companies_category_tag_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
-        ), distinct_apps_group AS (
-         SELECT sa.store,
-            csac.store_app,
+ WITH distinct_apps_group AS (
+         SELECT csac.store_app,
             csac.app_category,
             tag.tag_source,
             csac.ad_domain AS company_domain,
-            c.name AS company_name,
-            sa.installs,
-            sa.rating_count
-           FROM (((adtech.combined_store_apps_companies csac
+            c.name AS company_name
+           FROM ((adtech.combined_store_apps_companies csac
              LEFT JOIN adtech.companies c ON ((csac.company_id = c.id)))
-             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
              CROSS JOIN LATERAL ( VALUES ('sdk'::text,csac.sdk), ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
           WHERE (tag.present IS TRUE)
         )
- SELECT dag.store,
-    dag.app_category,
+ SELECT sa.store,
+    sa.category AS app_category,
     dag.tag_source,
     dag.company_domain,
     dag.company_name,
     count(DISTINCT dag.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(dag.installs) AS installs_total,
-    sum(dag.rating_count) AS rating_count_total
+    sum(sa.installs_sum_4w_est) AS installs_d30,
+    sum(sa.installs_est) AS installs_total
    FROM (distinct_apps_group dag
-     LEFT JOIN d30_counts dc ON ((dag.store_app = dc.store_app)))
-  GROUP BY dag.store, dag.app_category, dag.tag_source, dag.company_domain, dag.company_name
+     LEFT JOIN frontend.store_apps_overview sa ON ((dag.store_app = sa.id)))
+  GROUP BY sa.store, sa.category, dag.tag_source, dag.company_domain, dag.company_name
   WITH NO DATA;
 
 
@@ -2353,41 +2880,81 @@ ALTER MATERIALIZED VIEW frontend.companies_category_tag_stats OWNER TO postgres;
 --
 
 CREATE MATERIALIZED VIEW frontend.companies_category_tag_type_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
+ WITH minimized_company_categories AS (
+         SELECT company_categories.company_id,
+            min(company_categories.category_id) AS category_id
+           FROM adtech.company_categories
+          GROUP BY company_categories.company_id
+        ), api_and_app_ads AS (
+         SELECT sa.store,
+            csac.app_category,
+            tag.tag_source,
+            csac.ad_domain AS company_domain,
+            c.name AS company_name,
+                CASE
+                    WHEN (tag.tag_source ~~ 'app_ads%'::text) THEN 'ad-networks'::character varying
+                    ELSE cats.url_slug
+                END AS type_url_slug,
+            count(DISTINCT csac.store_app) AS app_count,
+            sum(sa.installs_sum_4w_est) AS installs_d30,
+            sum(sa.installs_est) AS installs_total
+           FROM (((((adtech.combined_store_apps_companies csac
+             LEFT JOIN adtech.companies c ON ((csac.company_id = c.id)))
+             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
+             LEFT JOIN minimized_company_categories mcc ON ((csac.company_id = mcc.company_id)))
+             LEFT JOIN adtech.categories cats ON ((mcc.category_id = cats.id)))
+             CROSS JOIN LATERAL ( VALUES ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
+          WHERE (tag.present IS TRUE)
+          GROUP BY sa.store, csac.app_category, tag.tag_source, csac.ad_domain, c.name,
+                CASE
+                    WHEN (tag.tag_source ~~ 'app_ads%'::text) THEN 'ad-networks'::character varying
+                    ELSE cats.url_slug
+                END
+        ), store_app_sdks AS (
+         SELECT DISTINCT sass.store_app,
+            sass.sdk_id
+           FROM adtech.store_app_sdk_strings sass
+          WHERE (sass.sdk_id IS NOT NULL)
+        ), sdk_and_mediation AS (
+         SELECT sa.store,
+            sa.category AS app_category,
+            'sdk'::text AS tag_source,
+            d.domain_name AS company_domain,
+            c.name AS company_name,
+            cats.url_slug AS type_url_slug,
+            count(DISTINCT sas.store_app) AS app_count,
+            sum(sa.installs_sum_4w_est) AS installs_d30,
+            sum(sa.installs_est) AS installs_total
+           FROM ((((((store_app_sdks sas
+             LEFT JOIN adtech.sdks s ON ((sas.sdk_id = s.id)))
+             LEFT JOIN adtech.companies c ON ((s.company_id = c.id)))
+             LEFT JOIN public.domains d ON ((c.domain_id = d.id)))
+             LEFT JOIN frontend.store_apps_overview sa ON ((sas.store_app = sa.id)))
+             LEFT JOIN adtech.sdk_categories sc ON ((sas.sdk_id = sc.sdk_id)))
+             LEFT JOIN adtech.categories cats ON ((sc.category_id = cats.id)))
+          GROUP BY sa.store, sa.category, 'sdk'::text, d.domain_name, c.name, cats.url_slug
         )
- SELECT sa.store,
-    csac.app_category,
-    tag.tag_source,
-    csac.ad_domain AS company_domain,
-    c.name AS company_name,
-        CASE
-            WHEN (tag.tag_source ~~ 'app_ads%'::text) THEN 'ad-networks'::character varying
-            ELSE cats.url_slug
-        END AS type_url_slug,
-    count(DISTINCT csac.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(sa.installs) AS installs_total,
-    sum(sa.rating_count) AS rating_count_total
-   FROM ((((((adtech.combined_store_apps_companies csac
-     LEFT JOIN adtech.companies c ON ((csac.company_id = c.id)))
-     LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
-     LEFT JOIN d30_counts dc ON ((csac.store_app = dc.store_app)))
-     LEFT JOIN adtech.company_categories ccats ON ((csac.company_id = ccats.company_id)))
-     LEFT JOIN adtech.categories cats ON ((ccats.category_id = cats.id)))
-     CROSS JOIN LATERAL ( VALUES ('sdk'::text,csac.sdk), ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
-  WHERE (tag.present IS TRUE)
-  GROUP BY sa.store, csac.app_category, tag.tag_source, csac.ad_domain, c.name,
-        CASE
-            WHEN (tag.tag_source ~~ 'app_ads%'::text) THEN 'ad-networks'::character varying
-            ELSE cats.url_slug
-        END
+ SELECT api_and_app_ads.store,
+    api_and_app_ads.app_category,
+    api_and_app_ads.tag_source,
+    api_and_app_ads.company_domain,
+    api_and_app_ads.company_name,
+    api_and_app_ads.type_url_slug,
+    api_and_app_ads.app_count,
+    api_and_app_ads.installs_d30,
+    api_and_app_ads.installs_total
+   FROM api_and_app_ads
+UNION ALL
+ SELECT sdk_and_mediation.store,
+    sdk_and_mediation.app_category,
+    sdk_and_mediation.tag_source,
+    sdk_and_mediation.company_domain,
+    sdk_and_mediation.company_name,
+    sdk_and_mediation.type_url_slug,
+    sdk_and_mediation.app_count,
+    sdk_and_mediation.installs_d30,
+    sdk_and_mediation.installs_total
+   FROM sdk_and_mediation
   WITH NO DATA;
 
 
@@ -2402,6 +2969,7 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
          SELECT ca.file_extension,
             ac_1.id AS api_call_id,
             cr.advertiser_store_app_id,
+            cr.advertiser_domain_id,
             cr.creative_initial_domain_id,
             cr.creative_host_domain_id,
             cr.additional_ad_domain_ids,
@@ -2419,6 +2987,7 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
             cr.file_extension,
             cr.creative_initial_domain_id AS domain_id,
             cr.advertiser_store_app_id,
+            cr.advertiser_domain_id,
             cr.run_at
            FROM creative_rankings cr
         UNION
@@ -2428,6 +2997,7 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
             cr.file_extension,
             cr.creative_host_domain_id,
             cr.advertiser_store_app_id,
+            cr.advertiser_domain_id,
             cr.run_at
            FROM creative_rankings cr
         UNION
@@ -2437,19 +3007,21 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
             cr.file_extension,
             unnest(cr.additional_ad_domain_ids) AS unnest,
             cr.advertiser_store_app_id,
+            cr.advertiser_domain_id,
             cr.run_at
            FROM creative_rankings cr
         ), visually_distinct AS (
          SELECT cdm.company_id,
             cd.file_extension,
             cd.advertiser_store_app_id,
+            cd.advertiser_domain_id,
             cd.vhash,
             min((cd.md5_hash)::text) AS md5_hash,
             max(cd.api_call_id) AS last_api_call_id,
             max(cd.run_at) AS last_seen
            FROM (combined_domains cd
              LEFT JOIN adtech.company_domain_mapping cdm ON ((cd.domain_id = cdm.domain_id)))
-          GROUP BY cdm.company_id, cd.file_extension, cd.advertiser_store_app_id, cd.vhash
+          GROUP BY cdm.company_id, cd.file_extension, cd.advertiser_store_app_id, cd.advertiser_domain_id, cd.vhash
         )
  SELECT vd.company_id,
     vd.md5_hash,
@@ -2458,6 +3030,7 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
     saa.name AS advertiser_name,
     saa.store,
     saa.store_id AS advertiser_store_id,
+    adv.domain_name AS advertiser_domain_name,
     sap.store_id AS publisher_store_id,
     sap.name AS publisher_name,
     saa.installs,
@@ -2476,10 +3049,11 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
             WHEN (sap.icon_url_100 IS NOT NULL) THEN (concat('https://media.appgoblin.info/app-icons/', sap.store_id, '/', sap.icon_url_100))::character varying
             ELSE sap.icon_url_512
         END AS publisher_icon_url
-   FROM (((((visually_distinct vd
+   FROM ((((((visually_distinct vd
      LEFT JOIN public.api_calls ac ON ((vd.last_api_call_id = ac.id)))
      LEFT JOIN adtech.companies c ON ((vd.company_id = c.id)))
      LEFT JOIN public.domains ad ON ((c.domain_id = ad.id)))
+     LEFT JOIN public.domains adv ON ((vd.advertiser_domain_id = adv.id)))
      LEFT JOIN frontend.store_apps_overview saa ON ((vd.advertiser_store_app_id = saa.id)))
      LEFT JOIN frontend.store_apps_overview sap ON ((ac.store_app = sap.id)))
   WHERE (c.id IS NOT NULL)
@@ -2488,102 +3062,6 @@ CREATE MATERIALIZED VIEW frontend.companies_creative_rankings AS
 
 
 ALTER MATERIALIZED VIEW frontend.companies_creative_rankings OWNER TO postgres;
-
---
--- Name: companies_creative_rankings_new; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
---
-
-CREATE MATERIALIZED VIEW frontend.companies_creative_rankings_new AS
- WITH creative_rankings AS (
-         SELECT ca.file_extension,
-            ac_1.id AS api_call_id,
-            cr.advertiser_store_app_id,
-            cr.creative_initial_domain_id,
-            cr.creative_host_domain_id,
-            cr.additional_ad_domain_ids,
-            vcasr.run_at,
-            ca.md5_hash,
-            COALESCE(ca.phash, ca.md5_hash) AS vhash
-           FROM (((public.creative_records cr
-             LEFT JOIN public.creative_assets ca ON ((cr.creative_asset_id = ca.id)))
-             LEFT JOIN public.api_calls ac_1 ON ((cr.api_call_id = ac_1.id)))
-             LEFT JOIN public.version_code_api_scan_results vcasr ON ((ac_1.run_id = vcasr.id)))
-        ), combined_domains AS (
-         SELECT cr.api_call_id,
-            cr.vhash,
-            cr.md5_hash,
-            cr.file_extension,
-            cr.creative_initial_domain_id AS domain_id,
-            cr.advertiser_store_app_id,
-            cr.run_at
-           FROM creative_rankings cr
-        UNION
-         SELECT cr.api_call_id,
-            cr.vhash,
-            cr.md5_hash,
-            cr.file_extension,
-            cr.creative_host_domain_id,
-            cr.advertiser_store_app_id,
-            cr.run_at
-           FROM creative_rankings cr
-        UNION
-         SELECT cr.api_call_id,
-            cr.vhash,
-            cr.md5_hash,
-            cr.file_extension,
-            unnest(cr.additional_ad_domain_ids) AS unnest,
-            cr.advertiser_store_app_id,
-            cr.run_at
-           FROM creative_rankings cr
-        ), visually_distinct AS (
-         SELECT cdm.company_id,
-            cd.file_extension,
-            cd.advertiser_store_app_id,
-            cd.vhash,
-            min((cd.md5_hash)::text) AS md5_hash,
-            max(cd.api_call_id) AS last_api_call_id,
-            max(cd.run_at) AS last_seen
-           FROM (combined_domains cd
-             LEFT JOIN adtech.company_domain_mapping cdm ON ((cd.domain_id = cdm.domain_id)))
-          GROUP BY cdm.company_id, cd.file_extension, cd.advertiser_store_app_id, cd.vhash
-        )
- SELECT vd.company_id,
-    vd.md5_hash,
-    vd.file_extension,
-    ad.domain_name AS company_domain,
-    saa.name AS advertiser_name,
-    saa.store,
-    saa.store_id AS advertiser_store_id,
-    sap.store_id AS publisher_store_id,
-    sap.name AS publisher_name,
-    saa.installs,
-    saa.rating_count,
-    saa.rating,
-    saa.installs_sum_1w,
-    saa.ratings_sum_1w,
-    saa.installs_sum_4w,
-    saa.ratings_sum_4w,
-    vd.last_seen,
-        CASE
-            WHEN (saa.icon_url_100 IS NOT NULL) THEN (concat('https://media.appgoblin.info/app-icons/', saa.store_id, '/', saa.icon_url_100))::character varying
-            ELSE saa.icon_url_512
-        END AS advertiser_icon_url,
-        CASE
-            WHEN (sap.icon_url_100 IS NOT NULL) THEN (concat('https://media.appgoblin.info/app-icons/', sap.store_id, '/', sap.icon_url_100))::character varying
-            ELSE sap.icon_url_512
-        END AS publisher_icon_url
-   FROM (((((visually_distinct vd
-     LEFT JOIN public.api_calls ac ON ((vd.last_api_call_id = ac.id)))
-     LEFT JOIN adtech.companies c ON ((vd.company_id = c.id)))
-     LEFT JOIN public.domains ad ON ((c.domain_id = ad.id)))
-     LEFT JOIN frontend.store_apps_overview saa ON ((vd.advertiser_store_app_id = saa.id)))
-     LEFT JOIN frontend.store_apps_overview sap ON ((ac.store_app = sap.id)))
-  WHERE (c.id IS NOT NULL)
-  ORDER BY vd.last_seen DESC
-  WITH NO DATA;
-
-
-ALTER MATERIALIZED VIEW frontend.companies_creative_rankings_new OWNER TO postgres;
 
 --
 -- Name: companies_open_source_percent; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
@@ -2610,42 +3088,28 @@ ALTER MATERIALIZED VIEW frontend.companies_open_source_percent OWNER TO postgres
 --
 
 CREATE MATERIALIZED VIEW frontend.companies_parent_category_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
-        ), distinct_apps_group AS (
-         SELECT sa.store,
-            csac.store_app,
-            csac.app_category,
-            c.name AS company_name,
-            sa.installs,
-            sa.rating_count,
-            COALESCE(ad.domain_name, csac.ad_domain) AS company_domain
-           FROM (((adtech.combined_store_apps_companies csac
+ WITH distinct_apps_group AS (
+         SELECT DISTINCT csac.store_app,
+            COALESCE(ad.domain_name, csac.ad_domain) AS company_domain,
+            c.name AS company_name
+           FROM ((adtech.combined_store_apps_companies csac
              LEFT JOIN adtech.companies c ON ((csac.parent_id = c.id)))
              LEFT JOIN public.domains ad ON ((c.domain_id = ad.id)))
-             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
           WHERE (csac.parent_id IN ( SELECT DISTINCT pc.id
                    FROM (adtech.companies pc
                      LEFT JOIN adtech.companies c_1 ON ((pc.id = c_1.parent_company_id)))
                   WHERE (c_1.id IS NOT NULL)))
         )
- SELECT dag.store,
-    dag.app_category,
+ SELECT sa.store,
+    sa.category AS app_category,
     dag.company_domain,
     dag.company_name,
     count(DISTINCT dag.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(dag.installs) AS installs_total,
-    sum(dag.rating_count) AS rating_count_total
+    sum(sa.installs_sum_4w_est) AS installs_d30,
+    sum(sa.installs_est) AS installs_total
    FROM (distinct_apps_group dag
-     LEFT JOIN d30_counts dc ON ((dag.store_app = dc.store_app)))
-  GROUP BY dag.store, dag.app_category, dag.company_domain, dag.company_name
+     LEFT JOIN frontend.store_apps_overview sa ON ((dag.store_app = sa.id)))
+  GROUP BY sa.store, sa.category, dag.company_domain, dag.company_name
   WITH NO DATA;
 
 
@@ -2656,45 +3120,31 @@ ALTER MATERIALIZED VIEW frontend.companies_parent_category_stats OWNER TO postgr
 --
 
 CREATE MATERIALIZED VIEW frontend.companies_parent_category_tag_stats AS
- WITH d30_counts AS (
-         SELECT sahw.store_app,
-            sum(sahw.installs_diff) AS d30_installs,
-            sum(sahw.rating_count_diff) AS d30_rating_count
-           FROM public.app_global_metrics_weekly_diffs sahw
-          WHERE ((sahw.week_start > (CURRENT_DATE - '31 days'::interval)) AND ((sahw.installs_diff > (0)::numeric) OR (sahw.rating_count_diff > (0)::numeric)))
-          GROUP BY sahw.store_app
-        ), distinct_apps_group AS (
-         SELECT sa.store,
-            csac.store_app,
-            csac.app_category,
+ WITH distinct_apps_group AS (
+         SELECT DISTINCT csac.store_app,
             tag.tag_source,
             c.name AS company_name,
-            sa.installs,
-            sa.rating_count,
             COALESCE(ad.domain_name, csac.ad_domain) AS company_domain
-           FROM ((((adtech.combined_store_apps_companies csac
+           FROM (((adtech.combined_store_apps_companies csac
              LEFT JOIN adtech.companies c ON ((csac.parent_id = c.id)))
              LEFT JOIN public.domains ad ON ((c.domain_id = ad.id)))
-             LEFT JOIN frontend.store_apps_overview sa ON ((csac.store_app = sa.id)))
              CROSS JOIN LATERAL ( VALUES ('sdk'::text,csac.sdk), ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
           WHERE ((tag.present IS TRUE) AND (csac.parent_id IN ( SELECT DISTINCT pc.id
                    FROM (adtech.companies pc
                      LEFT JOIN adtech.companies c_1 ON ((pc.id = c_1.parent_company_id)))
                   WHERE (c_1.id IS NOT NULL))))
         )
- SELECT dag.store,
-    dag.app_category,
+ SELECT sa.store,
+    sa.category AS app_category,
     dag.tag_source,
     dag.company_domain,
     dag.company_name,
     count(DISTINCT dag.store_app) AS app_count,
-    sum(dc.d30_installs) AS installs_d30,
-    sum(dc.d30_rating_count) AS rating_count_d30,
-    sum(dag.installs) AS installs_total,
-    sum(dag.rating_count) AS rating_count_total
+    sum(sa.installs_sum_4w_est) AS installs_d30,
+    sum(sa.installs_est) AS installs_total
    FROM (distinct_apps_group dag
-     LEFT JOIN d30_counts dc ON ((dag.store_app = dc.store_app)))
-  GROUP BY dag.store, dag.app_category, dag.tag_source, dag.company_domain, dag.company_name
+     LEFT JOIN frontend.store_apps_overview sa ON ((dag.store_app = sa.id)))
+  GROUP BY sa.store, sa.category, dag.tag_source, dag.company_domain, dag.company_name
   WITH NO DATA;
 
 
@@ -2843,6 +3293,8 @@ CREATE MATERIALIZED VIEW frontend.company_parent_top_apps AS
             sa.name,
             sa.store_id,
             csapc.app_category,
+            sa.developer_name,
+            sa.icon_url_100,
             sa.installs_sum_4w AS installs_d30,
             sa.ratings_sum_4w AS rating_count_d30,
             csapc.sdk,
@@ -2858,6 +3310,8 @@ CREATE MATERIALIZED VIEW frontend.company_parent_top_apps AS
             deduped_data.store,
             deduped_data.name,
             deduped_data.store_id,
+            deduped_data.developer_name,
+            deduped_data.icon_url_100,
             deduped_data.app_category,
             deduped_data.installs_d30,
             deduped_data.rating_count_d30,
@@ -2873,7 +3327,9 @@ CREATE MATERIALIZED VIEW frontend.company_parent_top_apps AS
     store,
     name,
     store_id,
+    developer_name,
     app_category,
+    icon_url_100,
     installs_d30,
     rating_count_d30,
     sdk,
@@ -2900,6 +3356,8 @@ CREATE MATERIALIZED VIEW frontend.company_top_apps AS
             sa.name,
             sa.store_id,
             cac.app_category,
+            sa.developer_name,
+            sa.icon_url_100,
             sa.installs_sum_4w AS installs_d30,
             sa.ratings_sum_4w AS rating_count_d30,
             cac.sdk,
@@ -2915,6 +3373,8 @@ CREATE MATERIALIZED VIEW frontend.company_top_apps AS
             deduped_data.store,
             deduped_data.name,
             deduped_data.store_id,
+            deduped_data.developer_name,
+            deduped_data.icon_url_100,
             deduped_data.app_category,
             deduped_data.installs_d30,
             deduped_data.rating_count_d30,
@@ -2930,6 +3390,8 @@ CREATE MATERIALIZED VIEW frontend.company_top_apps AS
     store,
     name,
     store_id,
+    developer_name,
+    icon_url_100,
     app_category,
     installs_d30,
     rating_count_d30,
@@ -2946,18 +3408,18 @@ CREATE MATERIALIZED VIEW frontend.company_top_apps AS
 ALTER MATERIALIZED VIEW frontend.company_top_apps OWNER TO postgres;
 
 --
--- Name: description_keywords; Type: TABLE; Schema: public; Owner: postgres
+-- Name: app_keywords_extracted; Type: TABLE; Schema: public; Owner: postgres
 --
 
-CREATE TABLE public.description_keywords (
-    id integer NOT NULL,
-    description_id integer NOT NULL,
+CREATE TABLE public.app_keywords_extracted (
+    store_app integer NOT NULL,
     keyword_id integer NOT NULL,
-    extracted_at timestamp without time zone DEFAULT now() NOT NULL
+    description_id integer NOT NULL,
+    extracted_at timestamp without time zone NOT NULL
 );
 
 
-ALTER TABLE public.description_keywords OWNER TO postgres;
+ALTER TABLE public.app_keywords_extracted OWNER TO postgres;
 
 --
 -- Name: keywords; Type: TABLE; Schema: public; Owner: postgres
@@ -2976,40 +3438,106 @@ ALTER TABLE public.keywords OWNER TO postgres;
 --
 
 CREATE MATERIALIZED VIEW frontend.keyword_scores AS
- WITH latest_en_descriptions AS (
-         SELECT DISTINCT ON (sad.store_app) sad.store_app,
-            sad.id AS description_id
-           FROM (public.store_apps_descriptions sad
-             JOIN public.description_keywords dk ON ((sad.id = dk.description_id)))
-          WHERE (sad.language_id = 1)
-          ORDER BY sad.store_app, sad.updated_at DESC
-        ), keyword_app_counts AS (
+ WITH keyword_app_counts AS (
          SELECT sa.store,
             k.keyword_text,
-            dk.keyword_id,
-            count(DISTINCT led.store_app) AS app_count
-           FROM (((latest_en_descriptions led
-             LEFT JOIN public.description_keywords dk ON ((led.description_id = dk.description_id)))
-             LEFT JOIN public.keywords k ON ((dk.keyword_id = k.id)))
-             LEFT JOIN public.store_apps sa ON ((led.store_app = sa.id)))
-          WHERE (dk.keyword_id IS NOT NULL)
-          GROUP BY sa.store, k.keyword_text, dk.keyword_id
+            ake.keyword_id,
+            count(DISTINCT ake.store_app) AS app_count,
+            array_length(string_to_array((k.keyword_text)::text, ' '::text), 1) AS word_count
+           FROM ((public.app_keywords_extracted ake
+             LEFT JOIN public.keywords k ON ((ake.keyword_id = k.id)))
+             LEFT JOIN public.store_apps sa ON ((ake.store_app = sa.id)))
+          GROUP BY sa.store, k.keyword_text, ake.keyword_id
         ), total_app_count AS (
          SELECT sa.store,
-            count(*) AS total_apps
-           FROM (latest_en_descriptions led
-             LEFT JOIN public.store_apps sa ON ((led.store_app = sa.id)))
+            count(DISTINCT ake.store_app) AS total_apps
+           FROM (public.app_keywords_extracted ake
+             LEFT JOIN public.store_apps sa ON ((ake.store_app = sa.id)))
           GROUP BY sa.store
+        ), keyword_competitors AS (
+         SELECT ake.keyword_id,
+            sa.store,
+            avg(COALESCE(NULLIF(agml.installs, 0), (agml.rating_count * 25))) AS avg_installs,
+            max(COALESCE(NULLIF(agml.installs, 0), (agml.rating_count * 25))) AS max_installs,
+            percentile_cont((0.5)::double precision) WITHIN GROUP (ORDER BY ((COALESCE(NULLIF(agml.installs, 0), (agml.rating_count * 25)))::double precision)) AS median_installs,
+            avg(agml.rating) AS avg_rating,
+            count(*) FILTER (WHERE (COALESCE(NULLIF(agml.installs, 0), (agml.rating_count * 25)) > 1000000)) AS apps_over_1m_installs,
+            count(*) FILTER (WHERE ((sa.name)::text ~~* (('%'::text || (k.keyword_text)::text) || '%'::text))) AS title_matches
+           FROM (((public.app_keywords_extracted ake
+             LEFT JOIN public.store_apps sa ON ((ake.store_app = sa.id)))
+             LEFT JOIN public.app_global_metrics_latest agml ON ((sa.id = agml.store_app)))
+             LEFT JOIN public.keywords k ON ((ake.keyword_id = k.id)))
+          GROUP BY ake.keyword_id, sa.store, k.keyword_text
+        ), keyword_metrics AS (
+         SELECT kac.store,
+            kac.keyword_text,
+            kac.keyword_id,
+            kac.app_count,
+            round(kc.avg_installs, 0) AS avg_installs,
+            tac.total_apps,
+            round(((100.0 * (kac.app_count)::numeric) / (NULLIF(tac.total_apps, 0))::numeric), 2) AS market_penetration_pct,
+            round(((100)::numeric * (((1)::double precision - (ln(((tac.total_apps)::double precision / ((kac.app_count + 1))::double precision)) / ln((tac.total_apps)::double precision))))::numeric), 2) AS competitiveness_score,
+            kac.word_count,
+                CASE
+                    WHEN (kac.word_count = 1) THEN 'short_tail'::text
+                    WHEN (kac.word_count = 2) THEN 'medium_tail'::text
+                    ELSE 'long_tail'::text
+                END AS keyword_type,
+            length((kac.keyword_text)::text) AS char_length,
+            (COALESCE(kc.avg_installs, (0)::numeric))::bigint AS avg_competitor_installs,
+            COALESCE(kc.max_installs, (0)::bigint) AS top_competitor_installs,
+            (COALESCE(kc.median_installs, (0)::double precision))::bigint AS median_competitor_installs,
+            COALESCE(kc.avg_rating, (0)::double precision) AS avg_competitor_rating,
+            COALESCE(kc.apps_over_1m_installs, (0)::bigint) AS major_competitors,
+            COALESCE(kc.title_matches, (0)::bigint) AS title_matches,
+            round(((100.0 * (COALESCE(kc.title_matches, (0)::bigint))::numeric) / (NULLIF(kac.app_count, 0))::numeric), 2) AS title_relevance_pct
+           FROM ((keyword_app_counts kac
+             LEFT JOIN total_app_count tac ON ((kac.store = tac.store)))
+             LEFT JOIN keyword_competitors kc ON (((kac.keyword_id = kc.keyword_id) AND (kac.store = kc.store))))
         )
- SELECT kac.store,
-    kac.keyword_text,
-    kac.keyword_id,
-    kac.app_count,
-    tac.total_apps,
-    round(((100)::numeric * (((1)::double precision - (ln(((tac.total_apps)::double precision / ((kac.app_count + 1))::double precision)) / ln((tac.total_apps)::double precision))))::numeric), 2) AS competitiveness_score
-   FROM (keyword_app_counts kac
-     LEFT JOIN total_app_count tac ON ((kac.store = tac.store)))
-  ORDER BY (round(((100)::numeric * (((1)::double precision - (ln(((tac.total_apps)::double precision / ((kac.app_count + 1))::double precision)) / ln((tac.total_apps)::double precision))))::numeric), 2)) DESC
+ SELECT store,
+    keyword_text,
+    keyword_id,
+    app_count,
+    avg_installs,
+    total_apps,
+    market_penetration_pct,
+    competitiveness_score,
+    word_count,
+    keyword_type,
+    char_length,
+    avg_competitor_installs,
+    top_competitor_installs,
+    median_competitor_installs,
+    avg_competitor_rating,
+    major_competitors,
+    title_matches,
+    title_relevance_pct,
+    round(LEAST((100)::numeric, ((((app_count)::numeric * 10.0) * ((100)::numeric - competitiveness_score)) / 100.0)), 2) AS volume_competition_score,
+    round(LEAST((100)::numeric, ((competitiveness_score * 0.6) + (LEAST((100)::numeric, ((COALESCE(avg_competitor_installs, (0)::bigint))::numeric / 100000.0)) * 0.4))), 2) AS keyword_difficulty,
+    round(
+        CASE
+            WHEN (app_count < 10) THEN (0)::double precision
+            WHEN ((major_competitors)::numeric > ((app_count)::numeric * 0.25)) THEN (20)::double precision
+            ELSE ((LEAST((40)::double precision, (log(((app_count + 1))::double precision) * (10)::double precision)) + ((((100)::numeric - competitiveness_score) * 0.4))::double precision) + (
+            CASE
+                WHEN (COALESCE(median_competitor_installs, (0)::bigint) < 100000) THEN 20
+                WHEN (COALESCE(median_competitor_installs, (0)::bigint) < 1000000) THEN 15
+                WHEN (COALESCE(median_competitor_installs, (0)::bigint) < 10000000) THEN 10
+                ELSE 5
+            END)::double precision)
+        END) AS opportunity_score,
+        CASE
+            WHEN (app_count > 0) THEN round(((((app_count)::numeric * 1000.0) * (1.0 / ((1)::numeric + (competitiveness_score / 50.0)))) *
+            CASE
+                WHEN (word_count = 1) THEN 2.0
+                WHEN (word_count = 2) THEN 1.0
+                ELSE 0.5
+            END), 0)
+            ELSE (0)::numeric
+        END AS estimated_monthly_searches,
+    round(((100)::numeric - LEAST((100)::numeric, ((((major_competitors)::numeric * 10.0) + ((COALESCE(median_competitor_installs, (0)::bigint))::numeric / 100000.0)) + (competitiveness_score * 0.3)))), 2) AS ranking_feasibility
+   FROM keyword_metrics km
   WITH NO DATA;
 
 
@@ -3059,6 +3587,57 @@ CREATE MATERIALIZED VIEW frontend.latest_sdk_scanned_apps AS
 ALTER MATERIALIZED VIEW frontend.latest_sdk_scanned_apps OWNER TO postgres;
 
 --
+-- Name: mediation_adapter_app_counts; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
+--
+
+CREATE MATERIALIZED VIEW frontend.mediation_adapter_app_counts AS
+ WITH filter_mediation_strings AS (
+         SELECT vs.id AS string_id,
+            sd.company_id AS mediation_company_id,
+            vs.value_name AS full_sdk,
+            regexp_replace(regexp_replace(vs.value_name, concat(cmp.mediation_pattern, '.'), ''::text), '\..*$'::text, ''::text) AS adapter_string
+           FROM ((public.version_strings vs
+             JOIN adtech.sdk_mediation_patterns cmp ON ((lower(vs.value_name) ~~ (lower(concat((cmp.mediation_pattern)::text, '.')) || '%'::text))))
+             JOIN adtech.sdks sd ON ((cmp.sdk_id = sd.id)))
+        ), mediation_strings AS (
+         SELECT fms.string_id,
+            fms.mediation_company_id,
+            cma.company_id AS adapter_company_id,
+            fms.adapter_string,
+            fms.full_sdk
+           FROM (filter_mediation_strings fms
+             LEFT JOIN adtech.company_mediation_adapters cma ON ((lower(fms.adapter_string) ~~ (lower((cma.adapter_pattern)::text) || '%'::text))))
+          WHERE (fms.mediation_company_id <> cma.company_id)
+        ), app_counts AS (
+         SELECT ms.mediation_company_id,
+            ms.adapter_string,
+            ms.adapter_company_id,
+            cm.mapped_category AS app_category,
+            count(DISTINCT sass.store_app) AS app_count
+           FROM (((adtech.store_app_sdk_strings sass
+             JOIN mediation_strings ms ON ((sass.version_string_id = ms.string_id)))
+             LEFT JOIN public.store_apps sa ON ((sass.store_app = sa.id)))
+             LEFT JOIN public.category_mapping cm ON (((sa.category)::text = (cm.original_category)::text)))
+          GROUP BY ms.mediation_company_id, ms.adapter_string, ms.adapter_company_id, cm.mapped_category
+        )
+ SELECT md.domain_name AS mediation_domain,
+    ac.adapter_string,
+    ad.domain_name AS adapter_domain,
+    adc.name AS adapter_company_name,
+    adc.logo_url AS adapter_logo_url,
+    ac.app_category,
+    ac.app_count
+   FROM ((((app_counts ac
+     LEFT JOIN adtech.companies mdc ON ((ac.mediation_company_id = mdc.id)))
+     LEFT JOIN public.domains md ON ((mdc.domain_id = md.id)))
+     LEFT JOIN adtech.companies adc ON ((ac.adapter_company_id = adc.id)))
+     LEFT JOIN public.domains ad ON ((adc.domain_id = ad.id)))
+  WITH NO DATA;
+
+
+ALTER MATERIALIZED VIEW frontend.mediation_adapter_app_counts OWNER TO postgres;
+
+--
 -- Name: store_app_api_companies; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
 --
 
@@ -3091,23 +3670,6 @@ CREATE MATERIALIZED VIEW frontend.store_app_api_companies AS
 
 
 ALTER MATERIALIZED VIEW frontend.store_app_api_companies OWNER TO postgres;
-
---
--- Name: store_app_ranks_weekly; Type: TABLE; Schema: frontend; Owner: postgres
---
-
-CREATE TABLE frontend.store_app_ranks_weekly (
-    rank smallint NOT NULL,
-    best_rank smallint NOT NULL,
-    country smallint NOT NULL,
-    store_collection smallint NOT NULL,
-    store_category smallint NOT NULL,
-    crawled_date date NOT NULL,
-    store_app integer NOT NULL
-);
-
-
-ALTER TABLE frontend.store_app_ranks_weekly OWNER TO postgres;
 
 --
 -- Name: store_categories; Type: TABLE; Schema: public; Owner: postgres
@@ -3198,6 +3760,7 @@ CREATE MATERIALIZED VIEW frontend.store_app_ranks_latest AS
     sa.name,
     sa.store_id,
     sa.store,
+    sa.developer_name,
     sa.installs,
     sa.rating_count,
     sa.rating,
@@ -3221,10 +3784,10 @@ CREATE MATERIALIZED VIEW frontend.store_app_ranks_latest AS
 ALTER MATERIALIZED VIEW frontend.store_app_ranks_latest OWNER TO postgres;
 
 --
--- Name: store_apps_z_scores; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
+-- Name: z_scores_top_apps; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
 --
 
-CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
+CREATE MATERIALIZED VIEW frontend.z_scores_top_apps AS
  WITH app_metrics AS (
          SELECT app_global_metrics_latest.store_app,
             app_global_metrics_latest.rating,
@@ -3240,23 +3803,22 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
             saz.ratings_avg_2w,
             saz.installs_z_score_2w,
             saz.ratings_z_score_2w,
-            saz.installs_sum_4w,
+            sa.installs_sum_4w_est AS installs_sum_4w,
             saz.ratings_sum_4w,
             saz.installs_avg_4w,
             saz.ratings_avg_4w,
             saz.installs_z_score_4w,
             saz.ratings_z_score_4w,
             sa.id,
-            sa.developer,
+            sa.developer_id,
+            sa.developer_name,
             sa.name,
             sa.store_id,
             sa.store,
-            sa.category,
-            am.installs,
+            sa.category AS app_category,
+            sa.installs_est AS installs,
             sa.free,
-            sa.price,
             sa.store_last_updated,
-            sa.content_rating,
             sa.ad_supported,
             sa.in_app_purchases,
             sa.created_at,
@@ -3265,9 +3827,7 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
             sa.release_date,
             am.rating_count,
             sa.icon_url_100,
-            cm.original_category,
-            cm.mapped_category,
-            row_number() OVER (PARTITION BY sa.store, cm.mapped_category,
+            row_number() OVER (PARTITION BY sa.store, sa.category,
                 CASE
                     WHEN (sa.store = 2) THEN 'rating'::text
                     ELSE 'installs'::text
@@ -3277,15 +3837,16 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
                     WHEN (sa.store = 1) THEN saz.installs_z_score_2w
                     ELSE NULL::numeric
                 END DESC NULLS LAST) AS rn
-           FROM (((public.store_app_z_scores saz
-             LEFT JOIN public.store_apps sa ON ((saz.store_app = sa.id)))
+           FROM ((public.store_app_z_scores saz
+             LEFT JOIN frontend.store_apps_overview sa ON ((saz.store_app = sa.id)))
              LEFT JOIN app_metrics am ON ((saz.store_app = am.store_app)))
-             LEFT JOIN public.category_mapping cm ON (((sa.category)::text = (cm.original_category)::text)))
+          WHERE (sa.store = ANY (ARRAY[1, 2]))
         )
  SELECT store,
     store_id,
     name AS app_name,
-    mapped_category AS app_category,
+    developer_name,
+    app_category,
     in_app_purchases,
     ad_supported,
     icon_url_100,
@@ -3308,26 +3869,7 @@ CREATE MATERIALIZED VIEW frontend.store_apps_z_scores AS
   WITH NO DATA;
 
 
-ALTER MATERIALIZED VIEW frontend.store_apps_z_scores OWNER TO postgres;
-
---
--- Name: total_categories_app_counts; Type: MATERIALIZED VIEW; Schema: frontend; Owner: postgres
---
-
-CREATE MATERIALIZED VIEW frontend.total_categories_app_counts AS
- SELECT sa.store,
-    tag.tag_source,
-    csac.app_category,
-    count(DISTINCT csac.store_app) AS app_count
-   FROM ((adtech.combined_store_apps_companies csac
-     LEFT JOIN public.store_apps sa ON ((csac.store_app = sa.id)))
-     CROSS JOIN LATERAL ( VALUES ('sdk'::text,csac.sdk), ('api_call'::text,csac.api_call), ('app_ads_direct'::text,csac.app_ads_direct), ('app_ads_reseller'::text,csac.app_ads_reseller)) tag(tag_source, present))
-  WHERE (tag.present IS TRUE)
-  GROUP BY sa.store, tag.tag_source, csac.app_category
-  WITH NO DATA;
-
-
-ALTER MATERIALIZED VIEW frontend.total_categories_app_counts OWNER TO postgres;
+ALTER MATERIALIZED VIEW frontend.z_scores_top_apps OWNER TO postgres;
 
 --
 -- Name: app_country_crawls; Type: TABLE; Schema: logging; Owner: postgres
@@ -3342,6 +3884,19 @@ CREATE TABLE logging.app_country_crawls (
 
 
 ALTER TABLE logging.app_country_crawls OWNER TO postgres;
+
+--
+-- Name: app_description_keywords_extracted; Type: TABLE; Schema: logging; Owner: postgres
+--
+
+CREATE TABLE logging.app_description_keywords_extracted (
+    store_app integer NOT NULL,
+    description_id integer NOT NULL,
+    extracted_at timestamp without time zone
+);
+
+
+ALTER TABLE logging.app_description_keywords_extracted OWNER TO postgres;
 
 --
 -- Name: creative_scan_results; Type: TABLE; Schema: logging; Owner: postgres
@@ -3455,23 +4010,6 @@ CREATE TABLE logging.store_app_waydroid_crawled_at (
 
 
 ALTER TABLE logging.store_app_waydroid_crawled_at OWNER TO postgres;
-
---
--- Name: store_apps_audit; Type: TABLE; Schema: logging; Owner: postgres
---
-
-CREATE TABLE logging.store_apps_audit (
-    operation character(1) NOT NULL,
-    stamp timestamp without time zone NOT NULL,
-    userid text NOT NULL,
-    row_id bigint NOT NULL,
-    store smallint NOT NULL,
-    store_id text NOT NULL,
-    crawl_result integer
-);
-
-
-ALTER TABLE logging.store_apps_audit OWNER TO postgres;
 
 --
 -- Name: store_apps_snapshot; Type: TABLE; Schema: logging; Owner: postgres
@@ -3668,45 +4206,6 @@ CREATE MATERIALIZED VIEW public.app_country_metrics_latest AS
 ALTER MATERIALIZED VIEW public.app_country_metrics_latest OWNER TO postgres;
 
 --
--- Name: app_keyword_rankings; Type: TABLE; Schema: public; Owner: postgres
---
-
-CREATE TABLE public.app_keyword_rankings (
-    id integer NOT NULL,
-    crawled_date date NOT NULL,
-    country smallint NOT NULL,
-    lang smallint NOT NULL,
-    keyword integer NOT NULL,
-    rank smallint NOT NULL,
-    store_app integer NOT NULL
-);
-
-
-ALTER TABLE public.app_keyword_rankings OWNER TO postgres;
-
---
--- Name: app_keyword_rankings_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
---
-
-CREATE SEQUENCE public.app_keyword_rankings_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE public.app_keyword_rankings_id_seq OWNER TO postgres;
-
---
--- Name: app_keyword_rankings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
---
-
-ALTER SEQUENCE public.app_keyword_rankings_id_seq OWNED BY public.app_keyword_rankings.id;
-
-
---
 -- Name: app_urls_map_id_seq; Type: SEQUENCE; Schema: public; Owner: james
 --
 
@@ -3719,27 +4218,6 @@ ALTER TABLE public.app_urls_map ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDEN
     CACHE 1
 );
 
-
---
--- Name: audit_dates; Type: MATERIALIZED VIEW; Schema: public; Owner: postgres
---
-
-CREATE MATERIALIZED VIEW public.audit_dates AS
- WITH sa AS (
-         SELECT (store_apps_audit.stamp)::date AS updated_date,
-            'store_apps'::text AS table_name,
-            count(*) AS updated_count
-           FROM logging.store_apps_audit
-          GROUP BY ((store_apps_audit.stamp)::date)
-        )
- SELECT updated_date,
-    table_name,
-    updated_count
-   FROM sa
-  WITH NO DATA;
-
-
-ALTER MATERIALIZED VIEW public.audit_dates OWNER TO postgres;
 
 --
 -- Name: crawl_results; Type: TABLE; Schema: public; Owner: james
@@ -3887,28 +4365,6 @@ ALTER SEQUENCE public.creative_records_id_seq1 OWNED BY public.creative_records.
 
 
 --
--- Name: description_keywords_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
---
-
-CREATE SEQUENCE public.description_keywords_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE public.description_keywords_id_seq OWNER TO postgres;
-
---
--- Name: description_keywords_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
---
-
-ALTER SEQUENCE public.description_keywords_id_seq OWNED BY public.description_keywords.id;
-
-
---
 -- Name: developer_store_apps; Type: MATERIALIZED VIEW; Schema: public; Owner: postgres
 --
 
@@ -3971,6 +4427,25 @@ ALTER SEQUENCE public.domains_id_seq OWNER TO postgres;
 
 ALTER SEQUENCE public.domains_id_seq OWNED BY public.domains.id;
 
+
+--
+-- Name: global_retention_benchmarks; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.global_retention_benchmarks (
+    store_id smallint NOT NULL,
+    app_category text NOT NULL,
+    d1 numeric(6,5) NOT NULL,
+    d7 numeric(6,5) NOT NULL,
+    d30 numeric(6,5) NOT NULL,
+    CONSTRAINT global_retention_benchmarks_d1_check CHECK (((d1 > (0)::numeric) AND (d1 <= (1)::numeric))),
+    CONSTRAINT global_retention_benchmarks_d30_check CHECK (((d30 > (0)::numeric) AND (d30 <= (1)::numeric))),
+    CONSTRAINT global_retention_benchmarks_d7_check CHECK (((d7 > (0)::numeric) AND (d7 <= (1)::numeric))),
+    CONSTRAINT retention_monotonic_check CHECK (((d1 >= d7) AND (d7 >= d30)))
+);
+
+
+ALTER TABLE public.global_retention_benchmarks OWNER TO postgres;
 
 --
 -- Name: ip_geo_snapshots_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
@@ -4143,36 +4618,6 @@ CREATE TABLE public.store_app_z_scores_history (
 ALTER TABLE public.store_app_z_scores_history OWNER TO postgres;
 
 --
--- Name: store_apps_created_at; Type: MATERIALIZED VIEW; Schema: public; Owner: postgres
---
-
-CREATE MATERIALIZED VIEW public.store_apps_created_at AS
- WITH my_dates AS (
-         SELECT num_series.store,
-            (generate_series((CURRENT_DATE - '365 days'::interval), (CURRENT_DATE)::timestamp without time zone, '1 day'::interval))::date AS date
-           FROM generate_series(1, 2, 1) num_series(store)
-        ), created_dates AS (
-         SELECT sa.store,
-            (sa.created_at)::date AS created_date,
-            sas.crawl_source,
-            count(*) AS created_count
-           FROM (public.store_apps sa
-             LEFT JOIN logging.store_app_sources sas ON (((sa.id = sas.store_app) AND (sa.store = sas.store))))
-          WHERE (sa.created_at >= (CURRENT_DATE - '365 days'::interval))
-          GROUP BY sa.store, ((sa.created_at)::date), sas.crawl_source
-        )
- SELECT my_dates.store,
-    my_dates.date,
-    created_dates.crawl_source,
-    created_dates.created_count
-   FROM (my_dates
-     LEFT JOIN created_dates ON (((my_dates.date = created_dates.created_date) AND (my_dates.store = created_dates.store))))
-  WITH NO DATA;
-
-
-ALTER MATERIALIZED VIEW public.store_apps_created_at OWNER TO postgres;
-
---
 -- Name: store_apps_descriptions_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
 --
 
@@ -4221,7 +4666,7 @@ CREATE MATERIALIZED VIEW public.store_apps_in_latest_rankings AS
             sa.installs,
             sa.rating_count,
             sa.store_id
-           FROM (frontend.store_apps_z_scores saz
+           FROM (frontend.z_scores_top_apps saz
              LEFT JOIN frontend.store_apps_overview sa ON (((saz.store_id)::text = (sa.store_id)::text)))
           WHERE sa.free
           ORDER BY COALESCE(saz.installs_z_score_2w, saz.ratings_z_score_2w) DESC
@@ -4260,36 +4705,6 @@ UNION
 
 
 ALTER MATERIALIZED VIEW public.store_apps_in_latest_rankings OWNER TO postgres;
-
---
--- Name: store_apps_updated_at; Type: MATERIALIZED VIEW; Schema: public; Owner: postgres
---
-
-CREATE MATERIALIZED VIEW public.store_apps_updated_at AS
- WITH my_dates AS (
-         SELECT num_series.store,
-            (generate_series((CURRENT_DATE - '365 days'::interval), (CURRENT_DATE)::timestamp without time zone, '1 day'::interval))::date AS date
-           FROM generate_series(1, 2, 1) num_series(store)
-        ), updated_dates AS (
-         SELECT store_apps.store,
-            (store_apps.updated_at)::date AS last_updated_date,
-            count(*) AS last_updated_count
-           FROM public.store_apps
-          WHERE (store_apps.updated_at >= (CURRENT_DATE - '365 days'::interval))
-          GROUP BY store_apps.store, ((store_apps.updated_at)::date)
-        )
- SELECT my_dates.store,
-    my_dates.date,
-    updated_dates.last_updated_count,
-    audit_dates.updated_count
-   FROM ((my_dates
-     LEFT JOIN updated_dates ON (((my_dates.date = updated_dates.last_updated_date) AND (my_dates.store = updated_dates.store))))
-     LEFT JOIN public.audit_dates ON ((my_dates.date = audit_dates.updated_date)))
-  ORDER BY my_dates.date DESC
-  WITH NO DATA;
-
-
-ALTER MATERIALIZED VIEW public.store_apps_updated_at OWNER TO postgres;
 
 --
 -- Name: store_categories_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
@@ -4494,41 +4909,6 @@ CREATE MATERIALIZED VIEW public.total_count_overview AS
 ALTER MATERIALIZED VIEW public.total_count_overview OWNER TO postgres;
 
 --
--- Name: user_requested_scan; Type: TABLE; Schema: public; Owner: postgres
---
-
-CREATE TABLE public.user_requested_scan (
-    id integer NOT NULL,
-    store_id character varying NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
-);
-
-
-ALTER TABLE public.user_requested_scan OWNER TO postgres;
-
---
--- Name: user_requested_scan_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
---
-
-CREATE SEQUENCE public.user_requested_scan_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE public.user_requested_scan_id_seq OWNER TO postgres;
-
---
--- Name: user_requested_scan_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
---
-
-ALTER SEQUENCE public.user_requested_scan_id_seq OWNED BY public.user_requested_scan.id;
-
-
---
 -- Name: version_code_api_scan_results_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
 --
 
@@ -4664,13 +5044,6 @@ ALTER TABLE ONLY public.api_calls ALTER COLUMN id SET DEFAULT nextval('public.ap
 
 
 --
--- Name: app_keyword_rankings id; Type: DEFAULT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.app_keyword_rankings ALTER COLUMN id SET DEFAULT nextval('public.app_keyword_rankings_id_seq'::regclass);
-
-
---
 -- Name: crawl_scenario_country_config id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4696,13 +5069,6 @@ ALTER TABLE ONLY public.creative_assets ALTER COLUMN id SET DEFAULT nextval('pub
 --
 
 ALTER TABLE ONLY public.creative_records ALTER COLUMN id SET DEFAULT nextval('public.creative_records_id_seq1'::regclass);
-
-
---
--- Name: description_keywords id; Type: DEFAULT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.description_keywords ALTER COLUMN id SET DEFAULT nextval('public.description_keywords_id_seq'::regclass);
 
 
 --
@@ -4752,13 +5118,6 @@ ALTER TABLE ONLY public.store_apps_descriptions ALTER COLUMN id SET DEFAULT next
 --
 
 ALTER TABLE ONLY public.stores ALTER COLUMN id SET DEFAULT nextval('public.stores_column1_seq'::regclass);
-
-
---
--- Name: user_requested_scan id; Type: DEFAULT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.user_requested_scan ALTER COLUMN id SET DEFAULT nextval('public.user_requested_scan_id_seq'::regclass);
 
 
 --
@@ -4829,6 +5188,22 @@ ALTER TABLE ONLY adtech.company_developers
 
 ALTER TABLE ONLY adtech.company_domain_mapping
     ADD CONSTRAINT company_domain_mapping_pkey PRIMARY KEY (company_id, domain_id);
+
+
+--
+-- Name: company_mediation_adapters company_mediation_adapters_pkey; Type: CONSTRAINT; Schema: adtech; Owner: postgres
+--
+
+ALTER TABLE ONLY adtech.company_mediation_adapters
+    ADD CONSTRAINT company_mediation_adapters_pkey PRIMARY KEY (company_id, adapter_pattern);
+
+
+--
+-- Name: sdk_mediation_patterns company_mediation_patterns_pkey; Type: CONSTRAINT; Schema: adtech; Owner: postgres
+--
+
+ALTER TABLE ONLY adtech.sdk_mediation_patterns
+    ADD CONSTRAINT company_mediation_patterns_pkey PRIMARY KEY (sdk_id, mediation_pattern);
 
 
 --
@@ -4924,7 +5299,7 @@ ALTER TABLE ONLY adtech.urls
 --
 
 ALTER TABLE ONLY frontend.app_keyword_ranks_daily
-    ADD CONSTRAINT app_keyword_rankings_unique_test UNIQUE (crawled_date, country, keyword_id, app_rank);
+    ADD CONSTRAINT app_keyword_rankings_unique_test UNIQUE (crawled_date, store, country, keyword_id, app_rank);
 
 
 --
@@ -4941,6 +5316,14 @@ ALTER TABLE ONLY frontend.store_app_ranks_daily
 
 ALTER TABLE ONLY frontend.store_app_ranks_weekly
     ADD CONSTRAINT app_rankings_unique_test UNIQUE (crawled_date, country, store_collection, store_category, rank);
+
+
+--
+-- Name: app_description_keywords_extracted app_description_keywords_extracted_pk; Type: CONSTRAINT; Schema: logging; Owner: postgres
+--
+
+ALTER TABLE ONLY logging.app_description_keywords_extracted
+    ADD CONSTRAINT app_description_keywords_extracted_pk PRIMARY KEY (store_app, description_id);
 
 
 --
@@ -5029,14 +5412,6 @@ ALTER TABLE ONLY public.app_ads_map
 
 ALTER TABLE ONLY public.app_ads_entrys
     ADD CONSTRAINT app_ads_txt_un UNIQUE (ad_domain, publisher_id, relationship);
-
-
---
--- Name: app_keyword_rankings app_keyword_rankings_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.app_keyword_rankings
-    ADD CONSTRAINT app_keyword_rankings_pkey PRIMARY KEY (id);
 
 
 --
@@ -5152,19 +5527,11 @@ ALTER TABLE ONLY public.creative_records
 
 
 --
--- Name: description_keywords description_keywords_description_id_keyword_id_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: app_keywords_extracted description_keywords_app_id_keyword_id_key; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.description_keywords
-    ADD CONSTRAINT description_keywords_description_id_keyword_id_key UNIQUE (description_id, keyword_id);
-
-
---
--- Name: description_keywords description_keywords_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.description_keywords
-    ADD CONSTRAINT description_keywords_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.app_keywords_extracted
+    ADD CONSTRAINT description_keywords_app_id_keyword_id_key UNIQUE (store_app, keyword_id);
 
 
 --
@@ -5197,6 +5564,14 @@ ALTER TABLE ONLY public.domains
 
 ALTER TABLE ONLY public.domains
     ADD CONSTRAINT domains_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: global_retention_benchmarks global_retention_benchmarks_pk; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.global_retention_benchmarks
+    ADD CONSTRAINT global_retention_benchmarks_pk PRIMARY KEY (store_id, app_category);
 
 
 --
@@ -5344,22 +5719,6 @@ ALTER TABLE ONLY public.keywords
 
 
 --
--- Name: app_keyword_rankings unique_keyword_ranking; Type: CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.app_keyword_rankings
-    ADD CONSTRAINT unique_keyword_ranking UNIQUE (crawled_date, country, lang, rank, store_app, keyword);
-
-
---
--- Name: user_requested_scan user_requested_scan_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.user_requested_scan
-    ADD CONSTRAINT user_requested_scan_pkey PRIMARY KEY (id);
-
-
---
 -- Name: version_code_api_scan_results version_code_api_scan_results_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -5447,13 +5806,6 @@ CREATE UNIQUE INDEX combined_store_app_companies_idx ON adtech.combined_store_ap
 
 
 --
--- Name: company_sdk_strings_version_string_id_company_id_idx; Type: INDEX; Schema: adtech; Owner: postgres
---
-
-CREATE UNIQUE INDEX company_sdk_strings_version_string_id_company_id_idx ON adtech.company_sdk_strings USING btree (version_string_id, company_id);
-
-
---
 -- Name: idx_combined_store_apps_parent_companies_idx; Type: INDEX; Schema: adtech; Owner: postgres
 --
 
@@ -5517,10 +5869,17 @@ CREATE INDEX sdk_paths_path_pattern_trgm_idx ON adtech.sdk_paths USING gin (lowe
 
 
 --
+-- Name: sdk_strings_version_string_id_sdk_id_idx; Type: INDEX; Schema: adtech; Owner: postgres
+--
+
+CREATE UNIQUE INDEX sdk_strings_version_string_id_sdk_id_idx ON adtech.sdk_strings USING btree (version_string_id, sdk_id);
+
+
+--
 -- Name: store_app_sdk_strings_idx; Type: INDEX; Schema: adtech; Owner: postgres
 --
 
-CREATE UNIQUE INDEX store_app_sdk_strings_idx ON adtech.store_app_sdk_strings USING btree (store_app, version_string_id, company_id);
+CREATE UNIQUE INDEX store_app_sdk_strings_idx ON adtech.store_app_sdk_strings USING btree (store_app, version_string_id, sdk_id);
 
 
 --
@@ -5531,10 +5890,10 @@ CREATE UNIQUE INDEX url_redirect_chains_unique_idx ON adtech.url_redirect_chains
 
 
 --
--- Name: urls_idx; Type: INDEX; Schema: adtech; Owner: postgres
+-- Name: urls_url_hash_idx; Type: INDEX; Schema: adtech; Owner: postgres
 --
 
-CREATE UNIQUE INDEX urls_idx ON adtech.urls USING btree (md5(url));
+CREATE UNIQUE INDEX urls_url_hash_idx ON adtech.urls USING btree (url_hash);
 
 
 --
@@ -5608,6 +5967,13 @@ CREATE INDEX app_keyword_ranks_daily_date ON frontend.app_keyword_ranks_daily US
 
 
 --
+-- Name: app_keywords_delete_and_insert_on; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX app_keywords_delete_and_insert_on ON frontend.app_keyword_ranks_daily USING btree (crawled_date, store);
+
+
+--
 -- Name: companies_apps_overview_idx; Type: INDEX; Schema: frontend; Owner: postgres
 --
 
@@ -5647,20 +6013,6 @@ CREATE INDEX companies_category_tag_stats__query_idx ON frontend.companies_categ
 --
 
 CREATE UNIQUE INDEX companies_category_tag_stats_idx ON frontend.companies_category_tag_stats USING btree (store, tag_source, app_category, company_domain);
-
-
---
--- Name: companies_category_tag_type_stats_idx; Type: INDEX; Schema: frontend; Owner: postgres
---
-
-CREATE UNIQUE INDEX companies_category_tag_type_stats_idx ON frontend.companies_category_tag_type_stats USING btree (store, tag_source, app_category, company_domain, type_url_slug);
-
-
---
--- Name: companies_category_tag_type_stats_query_idx; Type: INDEX; Schema: frontend; Owner: postgres
---
-
-CREATE INDEX companies_category_tag_type_stats_query_idx ON frontend.companies_category_tag_type_stats USING btree (type_url_slug, app_category);
 
 
 --
@@ -5706,10 +6058,17 @@ CREATE UNIQUE INDEX companies_sdks_overview_unique_idx ON frontend.companies_sdk
 
 
 --
--- Name: frontend_store_apps_z_scores_unique; Type: INDEX; Schema: frontend; Owner: postgres
+-- Name: frontend_companies_category_tag_type_stats_unique; Type: INDEX; Schema: frontend; Owner: postgres
 --
 
-CREATE UNIQUE INDEX frontend_store_apps_z_scores_unique ON frontend.store_apps_z_scores USING btree (store, store_id);
+CREATE UNIQUE INDEX frontend_companies_category_tag_type_stats_unique ON frontend.companies_category_tag_type_stats USING btree (store, app_category, tag_source, company_domain, type_url_slug);
+
+
+--
+-- Name: frontend_z_scores_top_apps_unique; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE UNIQUE INDEX frontend_z_scores_top_apps_unique ON frontend.z_scores_top_apps USING btree (store, store_id);
 
 
 --
@@ -5860,13 +6219,6 @@ CREATE UNIQUE INDEX idx_store_app_ranks_latest_filter_sort ON frontend.store_app
 
 
 --
--- Name: idx_total_categories_app_counts; Type: INDEX; Schema: frontend; Owner: postgres
---
-
-CREATE UNIQUE INDEX idx_total_categories_app_counts ON frontend.total_categories_app_counts USING btree (store, tag_source, app_category);
-
-
---
 -- Name: idx_unique_company_domains_top_apps; Type: INDEX; Schema: frontend; Owner: postgres
 --
 
@@ -5881,10 +6233,10 @@ CREATE UNIQUE INDEX idx_unique_company_top_apps ON frontend.company_top_apps USI
 
 
 --
--- Name: keyword_scores_unique; Type: INDEX; Schema: frontend; Owner: postgres
+-- Name: keyword_scores_store_keyword_id_idx; Type: INDEX; Schema: frontend; Owner: postgres
 --
 
-CREATE UNIQUE INDEX keyword_scores_unique ON frontend.keyword_scores USING btree (store, keyword_id);
+CREATE UNIQUE INDEX keyword_scores_store_keyword_id_idx ON frontend.keyword_scores USING btree (store, keyword_id);
 
 
 --
@@ -5909,6 +6261,34 @@ CREATE UNIQUE INDEX store_app_ranks_best_monthly_uidx ON frontend.store_app_rank
 
 
 --
+-- Name: store_apps_overview_installs_est_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_installs_est_idx ON frontend.store_apps_overview USING btree (installs_est DESC);
+
+
+--
+-- Name: store_apps_overview_installs_sum_4w_est_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_installs_sum_4w_est_idx ON frontend.store_apps_overview USING btree (installs_sum_4w_est DESC);
+
+
+--
+-- Name: store_apps_overview_store_last_updated_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_store_last_updated_idx ON frontend.store_apps_overview USING btree (store_last_updated);
+
+
+--
+-- Name: store_apps_overview_textsearch_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_textsearch_idx ON frontend.store_apps_overview USING gin (textsearchable);
+
+
+--
 -- Name: store_apps_overview_unique_idx; Type: INDEX; Schema: frontend; Owner: postgres
 --
 
@@ -5930,6 +6310,13 @@ CREATE UNIQUE INDEX store_apps_overview_unique_store_id_idx ON frontend.store_ap
 
 
 --
+-- Name: app_description_keywords_extrac_description_id_extracted_at_idx; Type: INDEX; Schema: logging; Owner: postgres
+--
+
+CREATE INDEX app_description_keywords_extrac_description_id_extracted_at_idx ON logging.app_description_keywords_extracted USING btree (description_id, extracted_at DESC);
+
+
+--
 -- Name: logging_store_app_upsert_unique; Type: INDEX; Schema: logging; Owner: postgres
 --
 
@@ -5937,10 +6324,10 @@ CREATE UNIQUE INDEX logging_store_app_upsert_unique ON logging.store_app_waydroi
 
 
 --
--- Name: store_apps_audit_stamp_idx; Type: INDEX; Schema: logging; Owner: postgres
+-- Name: ake_latest_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
-CREATE INDEX store_apps_audit_stamp_idx ON logging.store_apps_audit USING btree (stamp);
+CREATE INDEX ake_latest_idx ON public.app_keywords_extracted USING btree (store_app, extracted_at DESC);
 
 
 --
@@ -6007,10 +6394,10 @@ CREATE UNIQUE INDEX app_global_metrics_weekly_diffs_week_start_store_app_idx ON 
 
 
 --
--- Name: audit_dates_updated_date_idx; Type: INDEX; Schema: public; Owner: postgres
+-- Name: app_keywords_app_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
-CREATE UNIQUE INDEX audit_dates_updated_date_idx ON public.audit_dates USING btree (updated_date, table_name);
+CREATE INDEX app_keywords_app_index ON public.app_keywords_extracted USING btree (store_app);
 
 
 --
@@ -6119,34 +6506,6 @@ CREATE INDEX idx_ip_geo_mitm_uuid ON public.ip_geo_snapshots USING btree (mitm_u
 
 
 --
--- Name: idx_my_materialized_view_store_date; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX idx_my_materialized_view_store_date ON public.store_apps_updated_at USING btree (store, date);
-
-
---
--- Name: idx_store_apps_created_at; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX idx_store_apps_created_at ON public.store_apps_created_at USING btree (store, date, crawl_source);
-
-
---
--- Name: idx_store_apps_created_atx; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE UNIQUE INDEX idx_store_apps_created_atx ON public.store_apps_created_at USING btree (store, date, crawl_source);
-
-
---
--- Name: idx_store_apps_updated_at; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE UNIQUE INDEX idx_store_apps_updated_at ON public.store_apps_updated_at USING btree (store, date);
-
-
---
 -- Name: store_apps_descriptions_unique_hash_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6165,6 +6524,13 @@ CREATE INDEX store_apps_developer_idx ON public.store_apps USING btree (develope
 --
 
 CREATE INDEX store_apps_name_idx ON public.store_apps USING gin (to_tsvector('simple'::regconfig, (name)::text));
+
+
+--
+-- Name: store_apps_store_and_id_idx; Type: INDEX; Schema: public; Owner: james
+--
+
+CREATE INDEX store_apps_store_and_id_idx ON public.store_apps USING btree (store, id);
 
 
 --
@@ -6252,13 +6618,6 @@ CREATE TRIGGER developers_updated_at BEFORE UPDATE ON public.developers FOR EACH
 
 
 --
--- Name: store_apps store_app_audit; Type: TRIGGER; Schema: public; Owner: james
---
-
-CREATE TRIGGER store_app_audit AFTER INSERT OR DELETE OR UPDATE ON public.store_apps FOR EACH ROW EXECUTE FUNCTION public.process_store_app_audit();
-
-
---
 -- Name: store_apps store_apps_updated_at; Type: TRIGGER; Schema: public; Owner: james
 --
 
@@ -6310,6 +6669,22 @@ ALTER TABLE ONLY adtech.company_domain_mapping
 
 ALTER TABLE ONLY adtech.company_domain_mapping
     ADD CONSTRAINT company_domain_mapping_domain_id_fkey FOREIGN KEY (domain_id) REFERENCES public.domains(id) ON DELETE CASCADE;
+
+
+--
+-- Name: company_mediation_adapters company_mediation_adapters_company_id_fkey; Type: FK CONSTRAINT; Schema: adtech; Owner: postgres
+--
+
+ALTER TABLE ONLY adtech.company_mediation_adapters
+    ADD CONSTRAINT company_mediation_adapters_company_id_fkey FOREIGN KEY (company_id) REFERENCES adtech.companies(id);
+
+
+--
+-- Name: sdk_mediation_patterns company_mediation_patterns_company_id_fkey; Type: FK CONSTRAINT; Schema: adtech; Owner: postgres
+--
+
+ALTER TABLE ONLY adtech.sdk_mediation_patterns
+    ADD CONSTRAINT company_mediation_patterns_company_id_fkey FOREIGN KEY (sdk_id) REFERENCES adtech.sdks(id);
 
 
 --
@@ -6417,11 +6792,11 @@ ALTER TABLE ONLY adtech.urls
 
 
 --
--- Name: store_app_ranks_weekly fk_country; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+-- Name: app_keyword_ranks_daily country_kr_fk; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
 --
 
-ALTER TABLE ONLY frontend.store_app_ranks_weekly
-    ADD CONSTRAINT fk_country FOREIGN KEY (country) REFERENCES public.countries(id);
+ALTER TABLE ONLY frontend.app_keyword_ranks_daily
+    ADD CONSTRAINT country_kr_fk FOREIGN KEY (country) REFERENCES public.countries(id);
 
 
 --
@@ -6433,11 +6808,11 @@ ALTER TABLE ONLY frontend.store_app_ranks_daily
 
 
 --
--- Name: store_app_ranks_weekly fk_store_app; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+-- Name: store_app_ranks_weekly fk_country; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
 --
 
 ALTER TABLE ONLY frontend.store_app_ranks_weekly
-    ADD CONSTRAINT fk_store_app FOREIGN KEY (store_app) REFERENCES public.store_apps(id) DEFERRABLE INITIALLY DEFERRED;
+    ADD CONSTRAINT fk_country FOREIGN KEY (country) REFERENCES public.countries(id);
 
 
 --
@@ -6449,11 +6824,11 @@ ALTER TABLE ONLY frontend.store_app_ranks_daily
 
 
 --
--- Name: store_app_ranks_weekly fk_store_category; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+-- Name: store_app_ranks_weekly fk_store_app; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
 --
 
 ALTER TABLE ONLY frontend.store_app_ranks_weekly
-    ADD CONSTRAINT fk_store_category FOREIGN KEY (store_category) REFERENCES public.store_categories(id);
+    ADD CONSTRAINT fk_store_app FOREIGN KEY (store_app) REFERENCES public.store_apps(id) DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -6465,11 +6840,11 @@ ALTER TABLE ONLY frontend.store_app_ranks_daily
 
 
 --
--- Name: store_app_ranks_weekly fk_store_collection; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+-- Name: store_app_ranks_weekly fk_store_category; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
 --
 
 ALTER TABLE ONLY frontend.store_app_ranks_weekly
-    ADD CONSTRAINT fk_store_collection FOREIGN KEY (store_collection) REFERENCES public.store_collections(id);
+    ADD CONSTRAINT fk_store_category FOREIGN KEY (store_category) REFERENCES public.store_categories(id);
 
 
 --
@@ -6478,6 +6853,38 @@ ALTER TABLE ONLY frontend.store_app_ranks_weekly
 
 ALTER TABLE ONLY frontend.store_app_ranks_daily
     ADD CONSTRAINT fk_store_collection FOREIGN KEY (store_collection) REFERENCES public.store_collections(id);
+
+
+--
+-- Name: store_app_ranks_weekly fk_store_collection; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+--
+
+ALTER TABLE ONLY frontend.store_app_ranks_weekly
+    ADD CONSTRAINT fk_store_collection FOREIGN KEY (store_collection) REFERENCES public.store_collections(id);
+
+
+--
+-- Name: app_keyword_ranks_daily keyword_kr_fk; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+--
+
+ALTER TABLE ONLY frontend.app_keyword_ranks_daily
+    ADD CONSTRAINT keyword_kr_fk FOREIGN KEY (keyword_id) REFERENCES public.keywords(id);
+
+
+--
+-- Name: app_keyword_ranks_daily store_app_kr_fk; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+--
+
+ALTER TABLE ONLY frontend.app_keyword_ranks_daily
+    ADD CONSTRAINT store_app_kr_fk FOREIGN KEY (store_app) REFERENCES public.store_apps(id);
+
+
+--
+-- Name: app_keyword_ranks_daily store_kr_fk; Type: FK CONSTRAINT; Schema: frontend; Owner: postgres
+--
+
+ALTER TABLE ONLY frontend.app_keyword_ranks_daily
+    ADD CONSTRAINT store_kr_fk FOREIGN KEY (store) REFERENCES public.stores(id);
 
 
 --
@@ -6713,18 +7120,18 @@ ALTER TABLE ONLY public.creative_records
 
 
 --
--- Name: description_keywords description_keywords_description_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: app_keywords_extracted description_keywords_app_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.description_keywords
-    ADD CONSTRAINT description_keywords_description_id_fkey FOREIGN KEY (description_id) REFERENCES public.store_apps_descriptions(id) ON DELETE CASCADE;
+ALTER TABLE ONLY public.app_keywords_extracted
+    ADD CONSTRAINT description_keywords_app_id_fkey FOREIGN KEY (store_app) REFERENCES public.store_apps(id) ON DELETE CASCADE;
 
 
 --
--- Name: description_keywords description_keywords_keyword_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: app_keywords_extracted description_keywords_keyword_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.description_keywords
+ALTER TABLE ONLY public.app_keywords_extracted
     ADD CONSTRAINT description_keywords_keyword_id_fkey FOREIGN KEY (keyword_id) REFERENCES public.keywords(id) ON DELETE CASCADE;
 
 
@@ -6737,22 +7144,6 @@ ALTER TABLE ONLY public.developers
 
 
 --
--- Name: app_keyword_rankings fk_country; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.app_keyword_rankings
-    ADD CONSTRAINT fk_country FOREIGN KEY (country) REFERENCES public.countries(id);
-
-
---
--- Name: ip_geo_snapshots fk_country; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.ip_geo_snapshots
-    ADD CONSTRAINT fk_country FOREIGN KEY (country_id) REFERENCES public.countries(id);
-
-
---
 -- Name: app_country_metrics_history fk_country; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -6761,27 +7152,11 @@ ALTER TABLE ONLY public.app_country_metrics_history
 
 
 --
--- Name: app_keyword_rankings fk_language; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: ip_geo_snapshots fk_country; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.app_keyword_rankings
-    ADD CONSTRAINT fk_language FOREIGN KEY (lang) REFERENCES public.languages(id);
-
-
---
--- Name: app_keyword_rankings fk_store_app; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.app_keyword_rankings
-    ADD CONSTRAINT fk_store_app FOREIGN KEY (store_app) REFERENCES public.store_apps(id);
-
-
---
--- Name: app_keyword_rankings fk_store_keyword; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.app_keyword_rankings
-    ADD CONSTRAINT fk_store_keyword FOREIGN KEY (keyword) REFERENCES public.keywords(id);
+ALTER TABLE ONLY public.ip_geo_snapshots
+    ADD CONSTRAINT fk_country FOREIGN KEY (country_id) REFERENCES public.countries(id);
 
 
 --
@@ -6900,5 +7275,5 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict vYe6z6bKpKdnNtZ6GXBJHvdhjuVYdAYwdbpsJfGPACUaXkI2Lmc94ZXYOPiUHhG
+\unrestrict aqSyUPuJghUSivRpPmJ0wjpiuNqZ0Xb7iDHpQcCoga4fxvxnfEJs5GfAimQHJSS
 

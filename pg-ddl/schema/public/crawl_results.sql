@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict MrVmeWCGBx5diZAJGxdlqYYaba8T0OyhFtxIwNOnbgtyy8qGOLLXWItFdNLjJAU
+\restrict U6TvCc99jF2eF8T2Cp0evS9MQUeIYqKs8SzHZzPH5plI5XSqSDIVc4EbTMiXOeN
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -61,5 +61,5 @@ ALTER TABLE ONLY public.crawl_results
 -- PostgreSQL database dump complete
 --
 
-\unrestrict MrVmeWCGBx5diZAJGxdlqYYaba8T0OyhFtxIwNOnbgtyy8qGOLLXWItFdNLjJAU
+\unrestrict U6TvCc99jF2eF8T2Cp0evS9MQUeIYqKs8SzHZzPH5plI5XSqSDIVc4EbTMiXOeN
 

@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1GS5X6ZRZi1My9z1uBZaxedq9LqCBbA2BAHKejOrKwbwN85xNgwSCQDNtUL2lZ9
+\restrict XLhCRL3eTUmBgoiSluev9YN7Yz6uAz7S0EcHyPTsOQxC8S8XtvMTA7JG6yikH6W
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -57,5 +57,5 @@ ALTER TABLE ONLY logging.app_country_crawls
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1GS5X6ZRZi1My9z1uBZaxedq9LqCBbA2BAHKejOrKwbwN85xNgwSCQDNtUL2lZ9
+\unrestrict XLhCRL3eTUmBgoiSluev9YN7Yz6uAz7S0EcHyPTsOQxC8S8XtvMTA7JG6yikH6W
 

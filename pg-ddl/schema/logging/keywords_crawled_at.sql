@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict UBKBKGAcbCAElviNM03RNAYoA0eWfrwaoB5QeWQbWeAYuFLC16EL4feVZYOhUdX
+\restrict OCbdtYmW5qhfr6zfMStVyDmUiTm67b5fO9jEJxvHSWfMTr9Jwa9TTaLDoQJpeSo
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -55,5 +55,5 @@ ALTER TABLE ONLY logging.keywords_crawled_at
 -- PostgreSQL database dump complete
 --
 
-\unrestrict UBKBKGAcbCAElviNM03RNAYoA0eWfrwaoB5QeWQbWeAYuFLC16EL4feVZYOhUdX
+\unrestrict OCbdtYmW5qhfr6zfMStVyDmUiTm67b5fO9jEJxvHSWfMTr9Jwa9TTaLDoQJpeSo
 

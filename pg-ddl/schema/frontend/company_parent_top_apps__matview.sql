@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict M2xu9zd1KOuKxgxFwW7rzqc4C8Ux2TGYQxrgTfKebN9bKjY0xMW6gyN3JIovDW0
+\restrict B3HnAdpabUc4L14zTJPw00HOeKmGAALjGQyQyK6svgywh61W9DY8sBWFLas7fVd
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -35,6 +35,8 @@ CREATE MATERIALIZED VIEW frontend.company_parent_top_apps AS
             sa.name,
             sa.store_id,
             csapc.app_category,
+            sa.developer_name,
+            sa.icon_url_100,
             sa.installs_sum_4w AS installs_d30,
             sa.ratings_sum_4w AS rating_count_d30,
             csapc.sdk,
@@ -50,6 +52,8 @@ CREATE MATERIALIZED VIEW frontend.company_parent_top_apps AS
             deduped_data.store,
             deduped_data.name,
             deduped_data.store_id,
+            deduped_data.developer_name,
+            deduped_data.icon_url_100,
             deduped_data.app_category,
             deduped_data.installs_d30,
             deduped_data.rating_count_d30,
@@ -65,7 +69,9 @@ CREATE MATERIALIZED VIEW frontend.company_parent_top_apps AS
     store,
     name,
     store_id,
+    developer_name,
     app_category,
+    icon_url_100,
     installs_d30,
     rating_count_d30,
     sdk,
@@ -105,5 +111,5 @@ CREATE UNIQUE INDEX idx_company_parent_top_apps_unique ON frontend.company_paren
 -- PostgreSQL database dump complete
 --
 
-\unrestrict M2xu9zd1KOuKxgxFwW7rzqc4C8Ux2TGYQxrgTfKebN9bKjY0xMW6gyN3JIovDW0
+\unrestrict B3HnAdpabUc4L14zTJPw00HOeKmGAALjGQyQyK6svgywh61W9DY8sBWFLas7fVd
 

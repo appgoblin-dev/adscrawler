@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict IdwAQS9e8up1ZydKhUjehmeVxBgbAc1P62LEjyU99PRhjk9ukz1eg0jkjgaAKoR
+\restrict 7CbQsFDCtCuP8e8vaeTQPYLdaCbGXrxYDoEre209MeWKz7QtzUOQMZP6wevqxdi
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -40,6 +40,8 @@ CREATE TABLE public.creative_records (
     additional_ad_domain_ids integer[],
     created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
+    click_ids integer[],
+    click_url_ids integer[],
     CONSTRAINT check_advertiser_or_advertiser_domain CHECK (((advertiser_store_app_id IS NOT NULL) OR (advertiser_domain_id IS NOT NULL) OR ((advertiser_store_app_id IS NULL) AND (advertiser_domain_id IS NULL))))
 );
 
@@ -151,5 +153,5 @@ ALTER TABLE ONLY public.creative_records
 -- PostgreSQL database dump complete
 --
 
-\unrestrict IdwAQS9e8up1ZydKhUjehmeVxBgbAc1P62LEjyU99PRhjk9ukz1eg0jkjgaAKoR
+\unrestrict 7CbQsFDCtCuP8e8vaeTQPYLdaCbGXrxYDoEre209MeWKz7QtzUOQMZP6wevqxdi
 

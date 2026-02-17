@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict Qf670jVSJ8EZ1VqE1PyX5IRRtZ2x07skAiUc80RuhST4NlW4avkJaJ8FeFNdczU
+\restrict 7xmkOd90iwLy0XW6UGKgevOcgg9TnCV4axmxAXW12vtdHUUXDIFoRUgXtGJVzKN
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -98,5 +98,5 @@ ALTER TABLE ONLY adtech.companies
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Qf670jVSJ8EZ1VqE1PyX5IRRtZ2x07skAiUc80RuhST4NlW4avkJaJ8FeFNdczU
+\unrestrict 7xmkOd90iwLy0XW6UGKgevOcgg9TnCV4axmxAXW12vtdHUUXDIFoRUgXtGJVzKN
 

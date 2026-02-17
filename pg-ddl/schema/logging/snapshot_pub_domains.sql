@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict CLhugwnvfL9oEc9BodlUDUWCvGUp0dCgej56soTMIwtCZ8eSYnCOcPSfVmkH17i
+\restrict O0Yw0h1c9KD9hFxpARi1vKOMlqHMVHCoO8eIf9UYhWycrmUQ0HoTfkxEmNgEdqS
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -43,5 +43,5 @@ ALTER TABLE logging.snapshot_pub_domains OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CLhugwnvfL9oEc9BodlUDUWCvGUp0dCgej56soTMIwtCZ8eSYnCOcPSfVmkH17i
+\unrestrict O0Yw0h1c9KD9hFxpARi1vKOMlqHMVHCoO8eIf9UYhWycrmUQ0HoTfkxEmNgEdqS
 

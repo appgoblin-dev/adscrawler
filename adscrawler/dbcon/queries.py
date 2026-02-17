@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from psycopg import Connection
 from psycopg.sql import SQL, Composed, Identifier
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.sql.elements import TextClause
 
 from adscrawler.config import CONFIG, SQL_DIR, get_logger
@@ -25,6 +25,7 @@ def load_sql_file(file_name: str) -> TextClause:
 
 QUERY_APPS_TO_UPDATE_SECONDARY = load_sql_file("query_apps_to_update_secondary.sql")
 QUERY_APPS_TO_UPDATE_PRIMARY = load_sql_file("query_apps_to_update_primary.sql")
+QUERY_APPS_TO_UPDATE_ANY_NEW = load_sql_file("query_apps_to_update_any_new.sql")
 QUERY_APPS_TO_DOWNLOAD = load_sql_file("query_apps_to_download.sql")
 QUERY_APPS_TO_SDK_SCAN = load_sql_file("query_apps_to_sdk_scan.sql")
 QUERY_APPS_TO_API_SCAN = load_sql_file("query_apps_to_api_scan.sql")
@@ -33,6 +34,7 @@ QUERY_KEYWORDS_TO_CRAWL = load_sql_file("query_keywords_to_crawl.sql")
 QUERY_APPS_MITM_IN_S3 = load_sql_file("query_apps_mitm_in_s3.sql")
 QUERY_ZSCORES = load_sql_file("query_simplified_store_app_z_scores.sql")
 QUERY_APPS_TO_PROCESS_KEYWORDS = load_sql_file("query_apps_to_process_keywords.sql")
+QUERY_APPS_TO_PROCESS_METRICS = load_sql_file("query_apps_to_process_metrics.sql")
 
 
 def insert_df(
@@ -126,6 +128,7 @@ def prepare_for_psycopg(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     for col in df.select_dtypes(include=["datetimetz", "datetime64[ns]"]):
         # Convert to object dtype first so it can hold None
+        # Note: This may be breaking in pandas3.0
         df[col] = (
             df[col]
             .apply(lambda x: x.to_pydatetime() if pd.notna(x) else None)
@@ -384,9 +387,11 @@ def upsert_df(
         if return_rows:
             if len(key_columns) == 1 and key_columns[0] in (md5_key_columns or []):
                 md5_values = [
-                    hashlib.md5(v.encode("utf-8")).hexdigest()
-                    if v is not None
-                    else None
+                    (
+                        hashlib.md5(v.encode("utf-8")).hexdigest()
+                        if v is not None
+                        else None
+                    )
                     for v in df[key_columns[0]].tolist()
                 ]
                 where_values = (md5_values,)
@@ -401,6 +406,34 @@ def upsert_df(
 
     raw_conn.commit()
     return return_df
+
+
+def clean_app_ranks_weekly_table(database_connection: PostgresCon):
+    # Use a smaller limit to prevent long locks
+    batch_size = 100000
+    del_query = f"""
+        DELETE FROM frontend.store_app_ranks_weekly
+        WHERE ctid IN (
+            SELECT ctid FROM frontend.store_app_ranks_weekly
+            WHERE crawled_date < CURRENT_DATE - INTERVAL '14 days'
+              AND EXTRACT(DOW FROM crawled_date) != 1
+            LIMIT {batch_size}
+        );
+    """
+    raw_conn = database_connection.engine.raw_connection()
+    # Ensure we aren't in an implicit transaction block that stays open
+    raw_conn.set_session(autocommit=True)
+    try:
+        with raw_conn.cursor() as cur:
+            while True:
+                cur.execute(del_query)
+                rows_affected = cur.rowcount
+                print(f"Deleted {rows_affected} rows...")
+
+                if rows_affected == 0:
+                    break
+    finally:
+        raw_conn.close()
 
 
 def delete_and_insert(
@@ -458,7 +491,7 @@ def delete_and_insert(
 def query_all_developers(database_connection: PostgresCon) -> pd.DataFrame:
     """Query all developers from the database."""
     sel_query = """SELECT 
-     id, store, name, developer_id
+     id, store, developer_id
      FROM developers
      ;
     """
@@ -636,7 +669,7 @@ def query_latest_api_scan_by_store_id(
     return df
 
 
-def upsert_details_df(
+def upser_sdk_details_df(
     details_df: pd.DataFrame,
     database_connection: PostgresCon,
     store_id: str,
@@ -766,9 +799,10 @@ def query_categories(database_connection: PostgresCon) -> pd.DataFrame:
 @lru_cache(maxsize=1)
 def query_countries(database_connection: PostgresCon) -> pd.DataFrame:
     sel_query = """SELECT
-        *
+        c.*, t.tier_slug as tier
         FROM
-        countries
+        countries c
+        LEFT JOIN public.tiers t on c.tier_id = t.id
         ;
         """
     df = pd.read_sql(sel_query, database_connection.engine)
@@ -875,23 +909,35 @@ def query_pub_domains_to_crawl_ads_txt(
     return df
 
 
-def query_urls_id_map(
-    urls: list[str], database_connection: PostgresCon
-) -> pd.DataFrame:
+@lru_cache(maxsize=1)
+def query_urls_hash_map_cached(database_connection: PostgresCon) -> pd.DataFrame:
     """
-    Get URL IDs by looking up MD5 hashes.
-    Returns DataFrame with columns: url, id
+    Get URL IDs and hashes from the urls table.
+    Returns DataFrame with columns: url_id, url
     """
-    if not urls:
-        return pd.DataFrame(columns=["url", "id"])
-    url_hash_map = {url: hashlib.md5(url.encode()).hexdigest() for url in urls}
-    hashes_str = "'" + "','".join(url_hash_map.values()) + "'"
-    sel_query = f"""
-        SELECT url, id, url_hash 
-        FROM adtech.urls 
-        WHERE url_hash IN ({hashes_str})
-    """
+    sel_query = """SELECT id, url_hash FROM adtech.urls"""
     df = pd.read_sql(sel_query, database_connection.engine)
+    df = df.rename(columns={"id": "url_id"})
+    return df
+
+
+def query_urls_by_hashes(
+    hashes: list[str], database_connection: PostgresCon
+) -> pd.DataFrame:
+    hashes_tuple = tuple(hashes)
+    if not hashes_tuple:
+        return pd.DataFrame(columns=["id", "url_hash"])
+    return _query_urls_by_hashes_cached(hashes_tuple, database_connection)
+
+
+@lru_cache(maxsize=1000)
+def _query_urls_by_hashes_cached(
+    hashes: tuple[str, ...], database_connection: PostgresCon
+) -> pd.DataFrame:
+    sel_query = text(
+        """SELECT id, url_hash FROM adtech.urls WHERE url_hash IN :hashes"""
+    ).bindparams(bindparam("hashes", expanding=True))
+    df = pd.read_sql(sel_query, database_connection.engine, params={"hashes": hashes})
     return df
 
 
@@ -1003,10 +1049,12 @@ def query_store_apps_to_update(
         "year_ago_ts": year_ago_ts,
         "mylimit": limit,
     }
-    if country_priority_group == 1:
-        query = QUERY_APPS_TO_UPDATE_PRIMARY
-    else:
-        query = QUERY_APPS_TO_UPDATE_SECONDARY
+    country_priority_group_query = {
+        -1: QUERY_APPS_TO_UPDATE_ANY_NEW,
+        1: QUERY_APPS_TO_UPDATE_PRIMARY,
+        2: QUERY_APPS_TO_UPDATE_SECONDARY,
+    }
+    query = country_priority_group_query[country_priority_group]
 
     if log_query:
         # Compile and print the query with parameters
@@ -1154,6 +1202,18 @@ def query_apps_to_process_keywords(
         QUERY_APPS_TO_PROCESS_KEYWORDS,
         con=database_connection.engine,
         params={"mylimit": limit},
+    )
+    return df
+
+
+def query_apps_to_process_global_metrics(
+    database_connection: PostgresCon, batch_size: int = 10000
+) -> pd.DataFrame:
+    """Query apps to process metrics."""
+    df = pd.read_sql(
+        QUERY_APPS_TO_PROCESS_METRICS,
+        con=database_connection.engine,
+        params={"batch_size": batch_size},
     )
     return df
 
@@ -1345,7 +1405,8 @@ def get_failed_mitm_logs(database_connection: PostgresCon) -> pd.DataFrame:
     sel_query = """WITH last_run_result AS (SELECT DISTINCT ON (run_id)
       run_id, pub_store_id, error_msg, inserted_at
         FROM logging.creative_scan_results 
-      ORDER BY run_id, inserted_at DESC)
+      ORDER BY run_id, inserted_at DESC
+      )
       SELECT * 
           FROM last_run_result
           WHERE error_msg like 'CRITICAL %%'
@@ -1420,5 +1481,155 @@ def get_all_mmp_tlds(database_connection: PostgresCon) -> pd.DataFrame:
                 AND c.id != -2
             ;
             """
+    df = pd.read_sql(sel_query, con=database_connection.engine)
+    return df
+
+
+import pandas as pd
+
+
+def get_latest_app_country_history(
+    database_connection: PostgresCon,
+    snapshot_date: datetime.date,
+    store_app_ids: list,  # The 200k IDs from your DuckDB/S3 query
+    days_back: int = 30,
+    chunk_size: int = 5000,
+) -> pd.DataFrame:
+    start_date = (snapshot_date - datetime.timedelta(days=days_back)).strftime(
+        "%Y-%m-%d"
+    )
+    end_date = snapshot_date.strftime("%Y-%m-%d")
+    chunks = [
+        store_app_ids[i : i + chunk_size]
+        for i in range(0, len(store_app_ids), chunk_size)
+    ]
+    results = []
+    logger.info(
+        f"Get apps:{len(store_app_ids)} chunks:{len(chunks)} from app_country_metrics_history"
+    )
+    for i, chunk_ids in enumerate(chunks):
+        id_list_str = ",".join(map(str, chunk_ids))
+        sel_query = f"""
+            SELECT DISTINCT ON (acmh.store_app, acmh.country_id)
+                acmh.store_app,
+                acmh.snapshot_date,
+                acmh.country_id,
+                review_count,
+                rating,
+                rating_count,
+                one_star,
+                two_star,
+                three_star,
+                four_star,
+                five_star
+            FROM app_country_metrics_history acmh
+            WHERE acmh.store_app IN ({id_list_str})
+              AND acmh.snapshot_date >= '{start_date}'
+              AND acmh.snapshot_date <= '{end_date}'
+            ORDER BY
+                store_app,
+                country_id,
+                snapshot_date DESC
+        """
+        # Pull chunk and append to results list
+        chunk_df = pd.read_sql(sel_query, con=database_connection.engine)
+        results.append(chunk_df)
+        if (i + 1) % 5 == 0:
+            print(f"Finished chunk {i + 1}/{len(chunks)}...")
+    if not results:
+        return pd.DataFrame()
+    df = pd.concat(results, ignore_index=True)
+    df["crawled_date"] = pd.to_datetime(df["snapshot_date"])
+    return df
+
+
+# def get_latest_app_country_history(
+#     store: int,
+#     database_connection: PostgresCon,
+#     snapshot_date: datetime.date,
+#     days_back: int,
+# ) -> pd.DataFrame:
+#     start_date = (snapshot_date - datetime.timedelta(days=days_back)).strftime(
+#         "%Y-%m-%d"
+#     )
+#     end_date = snapshot_date.strftime("%Y-%m-%d")
+#     sel_query = f"""SELECT
+# 	     DISTINCT ON
+# 	     (
+# 		    store_app,
+# 		    country_id
+# 	     )
+#          acmh.store_app,
+# 	     acmh.snapshot_date,
+# 	     acmh.country_id,
+# 	     review_count,
+# 	     rating,
+# 	     rating_count,
+# 	     one_star,
+# 	     two_star,
+# 	     three_star,
+# 	     four_star,
+# 	     five_star
+#      FROM
+# 	     app_country_metrics_history acmh
+#      LEFT JOIN store_apps sa ON
+# 	     acmh.store_app = sa.id
+#      WHERE
+# 	     snapshot_date >= '{start_date}'
+# 	     AND snapshot_date <= '{end_date}'
+# 	     AND sa.store = {store}
+#      ORDER BY
+# 	     store_app,
+# 	     country_id,
+# 	     snapshot_date DESC
+#         """
+#     df = pd.read_sql(sel_query, con=database_connection.engine)
+#     return df
+
+
+def get_retention_benchmarks(database_connection: PostgresCon) -> pd.DataFrame:
+    sel_query = """WITH 
+         retention_benchmarks AS (
+	         SELECT
+		         mac.store,
+		         mac.category AS app_category,
+		         -- Retention D1 Logic
+             COALESCE(rgb.d1, 
+                 CASE 
+                     WHEN mac.category LIKE 'game%%' THEN (SELECT d1 FROM retention_global_benchmarks WHERE app_category = 'games' LIMIT 1)
+                     ELSE (SELECT d1 FROM retention_global_benchmarks WHERE app_category = 'apps' LIMIT 1)
+                 END
+             ) AS d1,
+		         -- Retention D7 Logic
+             COALESCE(rgb.d7, 
+                 CASE 
+                     WHEN mac.category LIKE 'game%%' THEN (SELECT d7 FROM retention_global_benchmarks WHERE app_category = 'games' LIMIT 1)
+                     ELSE (SELECT d7 FROM retention_global_benchmarks WHERE app_category = 'apps' LIMIT 1)
+                 END
+             ) AS d7,
+		         -- Retention D30 Logic
+             COALESCE(rgb.d30, 
+                 CASE 
+                     WHEN mac.category LIKE 'game%%' THEN (SELECT d30 FROM retention_global_benchmarks WHERE app_category = 'games' LIMIT 1)
+                     ELSE (SELECT d30 FROM retention_global_benchmarks WHERE app_category = 'apps' LIMIT 1)
+                 END
+             ) AS d30
+	         FROM
+		         mv_app_categories mac
+	         LEFT JOIN retention_global_benchmarks rgb 
+             ON
+		         mac.category = rgb.app_category
+		         AND mac.store = rgb.store
+         )
+         SELECT
+	         store,
+	         app_category,
+	         d1,
+	         d7,
+	         d30
+         FROM
+	         retention_benchmarks
+    ;
+    """
     df = pd.read_sql(sel_query, con=database_connection.engine)
     return df

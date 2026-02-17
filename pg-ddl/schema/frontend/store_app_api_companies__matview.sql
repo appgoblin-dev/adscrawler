@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict BNbTlPX4bIJmdxtb6J2SbiGtahQ9KeYJVDdpUl3Kqr4L648srxtECMvBeb2oQuw
+\restrict pTHm5Jkq0xxxSXid0ImieoUODlNukVUhTomost6Ewx68mEqjCUVCxTeskafUu9a
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -61,5 +61,5 @@ ALTER MATERIALIZED VIEW frontend.store_app_api_companies OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict BNbTlPX4bIJmdxtb6J2SbiGtahQ9KeYJVDdpUl3Kqr4L648srxtECMvBeb2oQuw
+\unrestrict pTHm5Jkq0xxxSXid0ImieoUODlNukVUhTomost6Ewx68mEqjCUVCxTeskafUu9a
 

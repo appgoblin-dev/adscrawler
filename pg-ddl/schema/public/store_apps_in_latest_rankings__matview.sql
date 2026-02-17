@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict LLAe02uzMWiI9dbGZWQYhWGl9RmGxkDIJfDTGefNeYWc64F0Jm2U88hWHct052Y
+\restrict 3ofGSx0Qgea00aq0wrMJ48v43iTjwdZkna5oX3g2XQ0hdRGEPzJoeFL2NruHQiV
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -36,7 +36,7 @@ CREATE MATERIALIZED VIEW public.store_apps_in_latest_rankings AS
             sa.installs,
             sa.rating_count,
             sa.store_id
-           FROM (frontend.store_apps_z_scores saz
+           FROM (frontend.z_scores_top_apps saz
              LEFT JOIN frontend.store_apps_overview sa ON (((saz.store_id)::text = (sa.store_id)::text)))
           WHERE sa.free
           ORDER BY COALESCE(saz.installs_z_score_2w, saz.ratings_z_score_2w) DESC
@@ -80,5 +80,5 @@ ALTER MATERIALIZED VIEW public.store_apps_in_latest_rankings OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LLAe02uzMWiI9dbGZWQYhWGl9RmGxkDIJfDTGefNeYWc64F0Jm2U88hWHct052Y
+\unrestrict 3ofGSx0Qgea00aq0wrMJ48v43iTjwdZkna5oX3g2XQ0hdRGEPzJoeFL2NruHQiV
 

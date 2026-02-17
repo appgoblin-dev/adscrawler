@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict Rbxh9jMb42s8eRdhP1dxUOhDfqbnOVDlOzhYdoIsJWn0o17BNd6s9Qy89gde2G3
+\restrict xEmarDhA1mWQ3a9Mri1Ib0VdLmte29IqrhQOgAYZtlK2acqaMw4jTVkOKnKxrxs
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -134,6 +134,7 @@ CREATE MATERIALIZED VIEW frontend.store_apps_overview AS
     sa.tablet_image_url_1,
     sa.tablet_image_url_2,
     sa.tablet_image_url_3,
+    to_tsvector('simple'::regconfig, (((((COALESCE(sa.name, ''::character varying))::text || ' '::text) || (COALESCE(sa.store_id, ''::character varying))::text) || ' '::text) || (COALESCE(d.name, ''::character varying))::text)) AS textsearchable,
     d.developer_id,
     d.name AS developer_name,
     pd.domain_name AS developer_url,
@@ -149,7 +150,9 @@ CREATE MATERIALIZED VIEW frontend.store_apps_overview AS
     lac.run_result,
     lsac.run_at AS api_successful_last_crawled,
     acr.ad_creative_count,
-    amc.ad_mon_creatives
+    amc.ad_mon_creatives,
+    GREATEST(COALESCE(am.installs, (0)::bigint), (COALESCE(am.rating_count, (0)::bigint) * 50)) AS installs_est,
+    GREATEST(COALESCE(saz.installs_sum_4w, (0)::numeric), (COALESCE(saz.ratings_sum_4w, (0)::numeric) * (50)::numeric)) AS installs_sum_4w_est
    FROM ((((((((((((((((public.store_apps sa
      LEFT JOIN public.category_mapping cm ON (((sa.category)::text = (cm.original_category)::text)))
      LEFT JOIN public.developers d ON ((sa.developer = d.id)))
@@ -171,6 +174,34 @@ CREATE MATERIALIZED VIEW frontend.store_apps_overview AS
 
 
 ALTER MATERIALIZED VIEW frontend.store_apps_overview OWNER TO postgres;
+
+--
+-- Name: store_apps_overview_installs_est_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_installs_est_idx ON frontend.store_apps_overview USING btree (installs_est DESC);
+
+
+--
+-- Name: store_apps_overview_installs_sum_4w_est_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_installs_sum_4w_est_idx ON frontend.store_apps_overview USING btree (installs_sum_4w_est DESC);
+
+
+--
+-- Name: store_apps_overview_store_last_updated_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_store_last_updated_idx ON frontend.store_apps_overview USING btree (store_last_updated);
+
+
+--
+-- Name: store_apps_overview_textsearch_idx; Type: INDEX; Schema: frontend; Owner: postgres
+--
+
+CREATE INDEX store_apps_overview_textsearch_idx ON frontend.store_apps_overview USING gin (textsearchable);
+
 
 --
 -- Name: store_apps_overview_unique_idx; Type: INDEX; Schema: frontend; Owner: postgres
@@ -197,5 +228,5 @@ CREATE UNIQUE INDEX store_apps_overview_unique_store_id_idx ON frontend.store_ap
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Rbxh9jMb42s8eRdhP1dxUOhDfqbnOVDlOzhYdoIsJWn0o17BNd6s9Qy89gde2G3
+\unrestrict xEmarDhA1mWQ3a9Mri1Ib0VdLmte29IqrhQOgAYZtlK2acqaMw4jTVkOKnKxrxs
 

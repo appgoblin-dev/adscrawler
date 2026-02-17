@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict mcbZRGhP4vHXmWZpOKe59nd7GfwyldH3DhMwAYHnZXzdGsorji8af6cHbnx7Pof
+\restrict cVOjxwj29CPuf3wqYdAuaBk09lyLHqS6zqPepfs0aWzWzGo95ROxhE41ueL9Q0O
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -55,5 +55,5 @@ ALTER TABLE ONLY logging.developers_crawled_at
 -- PostgreSQL database dump complete
 --
 
-\unrestrict mcbZRGhP4vHXmWZpOKe59nd7GfwyldH3DhMwAYHnZXzdGsorji8af6cHbnx7Pof
+\unrestrict cVOjxwj29CPuf3wqYdAuaBk09lyLHqS6zqPepfs0aWzWzGo95ROxhE41ueL9Q0O
 

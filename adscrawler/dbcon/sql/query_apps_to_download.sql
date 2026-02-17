@@ -20,6 +20,7 @@ latest_success_version_codes AS (
         store_app,
         version_code,
         created_at,
+        updated_at,
         crawl_result
     FROM
         version_codes
@@ -58,8 +59,10 @@ growth_apps AS (
     SELECT
         sa.id AS store_app,
         saz.store_id
-    FROM frontend.store_apps_z_scores AS saz
-    LEFT JOIN store_apps AS sa ON saz.store_id = sa.store_id
+    FROM
+        frontend.z_scores_top_apps AS saz
+    LEFT JOIN store_apps AS sa ON
+        saz.store_id = sa.store_id
 ),
 scheduled_apps_crawl AS (
     SELECT
@@ -87,27 +90,44 @@ scheduled_apps_crawl AS (
     LEFT JOIN faily_downloads_quarter AS fdq
         ON
             vc.store_app = fdq.store_app
+    LEFT JOIN store_apps AS sa
+        ON
+            dc.store_app = sa.id
     WHERE
         dc.store = :store
-        AND
-        (
+        AND (
             vc.updated_at IS NULL
             OR
             (
                 (
-                    vc.crawl_result = 1
-                    AND (
-                        vc.updated_at < current_date - interval '180 days'
-                        OR vc.updated_at < '2025-05-01'
+                    -- never downloaded
+                    lsvc.created_at IS NULL
+                    -- success not downloaded > x days and store recently updated
+                    OR (
+                        lsvc.updated_at < current_date - interval '120 days'
+                        AND (
+                            sa.store_last_updated
+                            > current_date - interval '90 days'
+                            OR sa.store_last_updated IS NULL
+                        )
                     )
                 )
                 OR
+                -- Retry failing every couple days, including same x days from above
                 (
-                    (lsvc.created_at IS NULL OR lsvc.created_at < '2025-05-01')
-                    AND vc.crawl_result IN (
-                        2, 3, 4
+                    lsvc.created_at IS NULL
+                    OR lsvc.created_at < current_date - interval '120 days'
+                    AND (
+                        sa.store_last_updated
+                        > current_date - interval '90 days'
+                        OR sa.store_last_updated IS NULL
                     )
-                    AND vc.updated_at < current_date - interval '2 days'
+                    AND (
+                        vc.crawl_result IN (
+                            2, 3, 4
+                        )
+                        AND vc.updated_at < current_date - interval '2 days'
+                    )
                 )
             )
         )
@@ -127,12 +147,13 @@ user_requested_apps_crawl AS (
         coalesce(fd.attempt_count, 0) AS failed_attempts_month,
         coalesce(fdq.attempt_count, 0) AS failed_attempts_quarter
     FROM
-        user_requested_scan AS urs
+        agadmin.user_requested_scan AS urs
     LEFT JOIN store_apps AS sa
         ON
             urs.store_id = sa.store_id
     LEFT JOIN app_global_metrics_latest AS agm
-        ON sa.id = agm.store_app
+        ON
+            sa.id = agm.store_app
     LEFT JOIN latest_success_version_codes AS lsvc
         ON
             sa.id = lsvc.store_app
@@ -200,7 +221,11 @@ combined AS (
         last_crawl_result,
         CASE
             WHEN
-                store_app IN (SELECT ga.store_app FROM growth_apps AS ga)
+                store_app IN (
+                    SELECT ga.store_app
+                    FROM
+                        growth_apps AS ga
+                )
                 THEN 'top_scheduled'
             ELSE 'scheduled'
         END AS mysource,
@@ -209,10 +234,11 @@ combined AS (
     FROM
         scheduled_apps_crawl
     WHERE
-        failed_attempts_month < 2 AND failed_attempts_quarter < 4
+        failed_attempts_month < 2
+        AND failed_attempts_quarter < 4
         AND (
             last_downloaded_at IS NULL
-            OR last_downloaded_at < current_date - interval '180 days'
+            OR last_downloaded_at < current_date - interval '120 days'
         )
 ),
 final_selection AS (

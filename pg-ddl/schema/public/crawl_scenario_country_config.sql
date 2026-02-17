@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 21pqut2sc0AD76gqcLjKLVKITMoB9MhDjsyMq2YI0J68S584wvD8Zlf6aeGY8OZ
+\restrict i59UmFsuQCs2tysMaN1Ow2YrTS1oSeSgabfeUP26z8iubLg2J5grhz6C5jMaiiV
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -112,5 +112,5 @@ ALTER TABLE ONLY public.crawl_scenario_country_config
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 21pqut2sc0AD76gqcLjKLVKITMoB9MhDjsyMq2YI0J68S584wvD8Zlf6aeGY8OZ
+\unrestrict i59UmFsuQCs2tysMaN1Ow2YrTS1oSeSgabfeUP26z8iubLg2J5grhz6C5jMaiiV
 

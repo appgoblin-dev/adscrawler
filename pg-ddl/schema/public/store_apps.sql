@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict JKp5YQaGRP9rXUuZrZaUKyOwDay6IgioWAg6XspDYhJUzSzXrlxdPkxmIu7jXkL
+\restrict mXVNVSypIWD1JBE2q0bGg36u4zj9w14Aa6lAx8fDEPxicKnWjwvGixXq4Js16Ze
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -108,6 +108,13 @@ CREATE INDEX store_apps_name_idx ON public.store_apps USING gin (to_tsvector('si
 
 
 --
+-- Name: store_apps_store_and_id_idx; Type: INDEX; Schema: public; Owner: james
+--
+
+CREATE INDEX store_apps_store_and_id_idx ON public.store_apps USING btree (store, id);
+
+
+--
 -- Name: store_apps_store_id_idx; Type: INDEX; Schema: public; Owner: james
 --
 
@@ -126,13 +133,6 @@ CREATE INDEX store_apps_updated_at_idx ON public.store_apps USING btree (updated
 --
 
 CREATE INDEX textsearch_generated_idx ON public.store_apps USING gin (textsearchable_index_col);
-
-
---
--- Name: store_apps store_app_audit; Type: TRIGGER; Schema: public; Owner: james
---
-
-CREATE TRIGGER store_app_audit AFTER INSERT OR DELETE OR UPDATE ON public.store_apps FOR EACH ROW EXECUTE FUNCTION public.process_store_app_audit();
 
 
 --
@@ -170,5 +170,5 @@ ALTER TABLE ONLY public.store_apps
 -- PostgreSQL database dump complete
 --
 
-\unrestrict JKp5YQaGRP9rXUuZrZaUKyOwDay6IgioWAg6XspDYhJUzSzXrlxdPkxmIu7jXkL
+\unrestrict mXVNVSypIWD1JBE2q0bGg36u4zj9w14Aa6lAx8fDEPxicKnWjwvGixXq4Js16Ze
 

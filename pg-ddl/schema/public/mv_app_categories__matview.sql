@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict oM0Vf0mD1LB5K8UjhrDx5nISV8aVbSUbb5VYpgYzkVsEc0Fc1CjgKXDO3ZhsevB
+\restrict auwbx07U10faxdmK290GMUSAo46vh1agX8I4wYBkTGTtXqCEbsrLgsPmkkommj0
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -45,5 +45,5 @@ ALTER MATERIALIZED VIEW public.mv_app_categories OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict oM0Vf0mD1LB5K8UjhrDx5nISV8aVbSUbb5VYpgYzkVsEc0Fc1CjgKXDO3ZhsevB
+\unrestrict auwbx07U10faxdmK290GMUSAo46vh1agX8I4wYBkTGTtXqCEbsrLgsPmkkommj0
 

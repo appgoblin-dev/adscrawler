@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1ddIhUFPy5wlXfZ0khUoMTQ5zl3MCLoRLwquIhlLVlMUjiql9qED521oFYMx3IY
+\restrict n0kb0s5eB3JVkCR7is6afQvd7D3JnII0QYv23yCJfEWVge27MVt617pUcKzQZVe
 
--- Dumped from database version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
--- Dumped by pg_dump version 18.0 (Ubuntu 18.0-1.pgdg24.04+3)
+-- Dumped from database version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
+-- Dumped by pg_dump version 18.1 (Ubuntu 18.1-1.pgdg24.04+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -64,5 +64,5 @@ ALTER TABLE ONLY public.store_app_z_scores_history
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1ddIhUFPy5wlXfZ0khUoMTQ5zl3MCLoRLwquIhlLVlMUjiql9qED521oFYMx3IY
+\unrestrict n0kb0s5eB3JVkCR7is6afQvd7D3JnII0QYv23yCJfEWVge27MVt617pUcKzQZVe
 
